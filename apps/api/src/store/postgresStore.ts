@@ -1,0 +1,2462 @@
+import { randomBytes } from 'node:crypto';
+import {
+  type ActorContext,
+  type ApproveProposalResult,
+  type BattleView,
+  type CommunityStatus,
+  type CommunityView,
+  DEFAULT_CHALLENGE_WINDOW_HOURS,
+  DEFAULT_DISPUTE_BOND_USDC,
+  DEFAULT_INITIAL_LIQUIDITY,
+  DEFAULT_PROPOSAL_QUORUM,
+  type DisputeRuling,
+  type LeaderboardEntry,
+  type MarketCategory,
+  type MarketProposalView,
+  type MarketSide,
+  type MarketSummary,
+  type PositionView,
+  type TradeResult,
+  type UserProfileView,
+  calculateClaimablePayout,
+  getOdds,
+  quoteBuy,
+  rankBattleCommunities,
+} from '@social-prediction/core';
+import {
+  type Database,
+  accountLinkTokens,
+  battleCommunities,
+  battleMarkets,
+  battles,
+  communities,
+  communityActivations,
+  communityMembers,
+  curatedMarkets,
+  dashboardOwners,
+  marketProposals,
+  markets,
+  positions,
+  proposalVotes,
+  socialAccounts,
+  trades,
+  users,
+} from '@social-prediction/db';
+import {
+  type JupiterPredictionClient,
+  type SolanaProgramClient,
+  exportManagedWalletBase58,
+  generateManagedWallet,
+  isValidSolanaAddress,
+} from '@social-prediction/solana';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { hashPassword, signOwnerToken, verifyPassword } from '../auth.js';
+import type { GovernanceConfig } from '../config.js';
+import { ResultNotifier } from '../notifier.js';
+import { ProtocolError, type ProtocolService } from './types.js';
+
+function generateShortId(prefix = ''): string {
+  return `${prefix}${randomBytes(3).toString('hex').toUpperCase()}`;
+}
+
+export class PostgresProtocolService implements ProtocolService {
+  private readonly governance: GovernanceConfig;
+  private readonly notifier: ResultNotifier;
+  private readonly tokenSecret: string;
+  private readonly solana?: SolanaProgramClient;
+
+  constructor(
+    private readonly db: Database,
+    private readonly jupiter: JupiterPredictionClient,
+    private readonly encryptionKeyHex: string,
+    governance?: Partial<GovernanceConfig>,
+    options?: {
+      telegramBotToken?: string;
+      tokenSecret?: string;
+      solana?: SolanaProgramClient;
+    },
+  ) {
+    this.governance = {
+      proposalMinVotes: governance?.proposalMinVotes ?? DEFAULT_PROPOSAL_QUORUM,
+      challengeWindowHours:
+        governance?.challengeWindowHours ?? DEFAULT_CHALLENGE_WINDOW_HOURS,
+      disputeBondUsdc: governance?.disputeBondUsdc ?? DEFAULT_DISPUTE_BOND_USDC,
+      protocolArbiterIds: governance?.protocolArbiterIds ?? new Set(),
+    };
+    this.notifier = new ResultNotifier(options?.telegramBotToken);
+    this.tokenSecret =
+      options?.tokenSecret || 'dev-internal-adapter-key-change-me';
+    this.solana = options?.solana;
+  }
+
+  private isProtocolArbiter(actor: ActorContext): boolean {
+    return (
+      this.governance.protocolArbiterIds.has(actor.platformUserId) ||
+      this.governance.protocolArbiterIds.has(
+        `${actor.platform}:${actor.platformUserId}`,
+      )
+    );
+  }
+
+  private async ensureUser(actor: ActorContext) {
+    const existing = await this.db
+      .select()
+      .from(socialAccounts)
+      .where(
+        and(
+          eq(socialAccounts.platform, actor.platform),
+          eq(socialAccounts.platformUserId, actor.platformUserId),
+        ),
+      )
+      .limit(1);
+
+    if (existing[0]) {
+      const [user] = await this.db
+        .select()
+        .from(users)
+        .where(eq(users.id, existing[0].userId))
+        .limit(1);
+      if (user) return user;
+    }
+
+    const wallet = generateManagedWallet(this.encryptionKeyHex);
+    const [createdUser] = await this.db
+      .insert(users)
+      .values({
+        displayName: actor.displayName || actor.handle,
+        managedPubkey: wallet.publicKey,
+        encryptedSecretKey: wallet.encryptedSecretKey,
+        balanceUsdc: 1000,
+      })
+      .returning();
+
+    await this.db.insert(socialAccounts).values({
+      userId: createdUser.id,
+      platform: actor.platform,
+      platformUserId: actor.platformUserId,
+      handle: actor.handle,
+    });
+
+    return createdUser;
+  }
+
+  private async ensureCommunity(actor: ActorContext, userId: string) {
+    if (!actor.platformCommunityId) return null;
+
+    let [community] = await this.db
+      .select()
+      .from(communities)
+      .where(
+        and(
+          eq(communities.platform, actor.platform),
+          eq(communities.platformCommunityId, actor.platformCommunityId),
+        ),
+      )
+      .limit(1);
+
+    if (!community) {
+      [community] = await this.db
+        .insert(communities)
+        .values({
+          platform: actor.platform,
+          platformCommunityId: actor.platformCommunityId,
+          name: actor.communityName || `${actor.platform.toUpperCase()} Community`,
+          creationPolicy: 'anyone',
+        })
+        .returning();
+    }
+
+    const [member] = await this.db
+      .select()
+      .from(communityMembers)
+      .where(
+        and(
+          eq(communityMembers.communityId, community.id),
+          eq(communityMembers.userId, userId),
+        ),
+      )
+      .limit(1);
+
+    if (!member) {
+      await this.db.insert(communityMembers).values({
+        communityId: community.id,
+        userId,
+        role: actor.isCommunityAdmin ? 'admin' : 'member',
+      });
+    } else if (actor.isCommunityAdmin && member.role !== 'admin') {
+      await this.db
+        .update(communityMembers)
+        .set({ role: 'admin' })
+        .where(eq(communityMembers.id, member.id));
+    }
+
+    return community;
+  }
+
+  private async ensureJupiterMarketRow(
+    jupMarket: MarketSummary,
+    actorUserId: string,
+  ) {
+    const [existing] = await this.db
+      .select()
+      .from(markets)
+      .where(eq(markets.onchainPubkey, jupMarket.id))
+      .limit(1);
+
+    if (existing) return existing;
+
+    const [byShort] = await this.db
+      .select()
+      .from(markets)
+      .where(eq(markets.shortId, jupMarket.shortId))
+      .limit(1);
+
+    if (byShort) {
+      const [updated] = await this.db
+        .update(markets)
+        .set({ onchainPubkey: jupMarket.id })
+        .where(eq(markets.id, byShort.id))
+        .returning();
+      return updated;
+    }
+
+    const [created] = await this.db
+      .insert(markets)
+      .values({
+        shortId: jupMarket.shortId.slice(0, 12),
+        onchainPubkey: jupMarket.id.slice(0, 64),
+        scope: 'global',
+        communityId: null,
+        creatorUserId: actorUserId,
+        question: jupMarket.question.slice(0, 240),
+        description: jupMarket.description,
+        yesPool: jupMarket.yesPrice * 100,
+        noPool: jupMarket.noPrice * 100,
+        totalVolume: jupMarket.totalVolume,
+        status: jupMarket.status,
+        outcome: jupMarket.outcome,
+        closesAt: new Date(jupMarket.closesAt),
+      })
+      .returning();
+
+    return created;
+  }
+
+  private async findCommunityMarketRow(idOrShortId: string) {
+    const trimmed = idOrShortId.trim();
+    const isUuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        trimmed,
+      );
+
+    const [row] = await this.db
+      .select()
+      .from(markets)
+      .where(
+        and(
+          eq(markets.scope, 'community'),
+          isUuid
+            ? eq(markets.id, trimmed)
+            : eq(markets.shortId, trimmed.toUpperCase()),
+        ),
+      )
+      .limit(1);
+
+    return row ?? null;
+  }
+
+  private async toCommunityMarketSummary(
+    m: typeof markets.$inferSelect,
+  ): Promise<MarketSummary> {
+    const odds = getOdds(m.yesPool, m.noPool);
+    let communityName: string | null = null;
+    if (m.communityId) {
+      const [comm] = await this.db
+        .select({ name: communities.name })
+        .from(communities)
+        .where(eq(communities.id, m.communityId))
+        .limit(1);
+      communityName = comm?.name ?? null;
+    }
+
+    const [{ count }] = await this.db
+      .select({ count: sql<number>`count(distinct ${trades.userId})::int` })
+      .from(trades)
+      .where(eq(trades.marketId, m.id));
+
+    return {
+      id: m.id,
+      shortId: m.shortId,
+      eventTitle: `${communityName || 'Community'} Market`,
+      category: 'community',
+      question: m.question,
+      description: m.description,
+      yesPrice: odds.yesProbability,
+      noPrice: odds.noProbability,
+      odds,
+      totalVolume: Math.round(m.totalVolume * 100) / 100,
+      traderCount: count ?? 0,
+      status: m.status,
+      outcome: m.outcome,
+      proposedOutcome: m.proposedOutcome,
+      challengeEndsAt: m.challengeEndsAt?.toISOString() ?? null,
+      disputeReason: m.disputeReason,
+      closesAt: m.closesAt.toISOString(),
+      source: 'community',
+      communityId: m.communityId,
+      communityName,
+      onchainPubkey: m.onchainPubkey,
+      explorerUrl:
+        m.onchainPubkey && this.solana
+          ? this.solana.addressExplorerUrl(m.onchainPubkey)
+          : null,
+    };
+  }
+
+  private async toProposalView(
+    p: typeof marketProposals.$inferSelect,
+  ): Promise<MarketProposalView> {
+    const [{ count }] = await this.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(proposalVotes)
+      .where(eq(proposalVotes.proposalId, p.id));
+
+    const [comm] = await this.db
+      .select({ name: communities.name })
+      .from(communities)
+      .where(eq(communities.id, p.communityId))
+      .limit(1);
+
+    const [proposer] = await this.db
+      .select({ displayName: users.displayName })
+      .from(users)
+      .where(eq(users.id, p.proposerUserId))
+      .limit(1);
+
+    let graduatedShortId: string | null = null;
+    if (p.graduatedMarketId) {
+      const [gm] = await this.db
+        .select({ shortId: markets.shortId })
+        .from(markets)
+        .where(eq(markets.id, p.graduatedMarketId))
+        .limit(1);
+      graduatedShortId = gm?.shortId ?? null;
+    }
+
+    return {
+      id: p.id,
+      shortId: p.shortId,
+      communityId: p.communityId,
+      communityName: comm?.name || 'Community',
+      proposerUserId: p.proposerUserId,
+      proposerName: proposer?.displayName || 'Member',
+      question: p.question,
+      description: p.description,
+      approvalCount: count ?? 0,
+      requiredVotes: p.requiredVotes,
+      status: p.status,
+      graduatedMarketId: p.graduatedMarketId,
+      graduatedMarketShortId: graduatedShortId,
+      createdAt: p.createdAt.toISOString(),
+      expiresAt: p.expiresAt.toISOString(),
+    };
+  }
+
+  private async toProfileView(userId: string): Promise<UserProfileView> {
+    const [user] = await this.db
+      .select()
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+    if (!user) throw new ProtocolError(404, 'User not found');
+
+    const linked = await this.db
+      .select({
+        platform: socialAccounts.platform,
+        handle: socialAccounts.handle,
+      })
+      .from(socialAccounts)
+      .where(eq(socialAccounts.userId, userId));
+
+    const accuracyPercent =
+      user.totalTrades > 0
+        ? Math.round((user.winCount / user.totalTrades) * 1000) / 10
+        : 0;
+
+    return {
+      userId: user.id,
+      displayName: user.displayName,
+      managedPubkey: user.managedPubkey,
+      externalPubkey: user.externalPubkey,
+      balanceUsdc: Math.round(user.balanceUsdc * 100) / 100,
+      totalTrades: user.totalTrades,
+      winCount: user.winCount,
+      accuracyPercent,
+      linkedAccounts: linked,
+    };
+  }
+
+  async getOrCreateProfile(actor: ActorContext): Promise<UserProfileView> {
+    const user = await this.ensureUser(actor);
+    await this.ensureCommunity(actor, user.id);
+    return this.toProfileView(user.id);
+  }
+
+  async claimFaucet(actor: ActorContext) {
+    const user = await this.ensureUser(actor);
+    const now = Date.now();
+    if (
+      user.lastFaucetAt &&
+      now - user.lastFaucetAt.getTime() < 60 * 60 * 1000
+    ) {
+      throw new ProtocolError(
+        429,
+        'Faucet already claimed within the last hour. Try again later.',
+      );
+    }
+
+    const creditedUsdc = 1000;
+    const newBalanceUsdc =
+      Math.round((user.balanceUsdc + creditedUsdc) * 100) / 100;
+
+    if (this.solana) {
+      await this.solana.mintFaucetUsdc(user.managedPubkey, creditedUsdc);
+    }
+
+    await this.db
+      .update(users)
+      .set({ balanceUsdc: newBalanceUsdc, lastFaucetAt: new Date(now) })
+      .where(eq(users.id, user.id));
+
+    return { creditedUsdc, newBalanceUsdc };
+  }
+
+  async createLinkCode(actor: ActorContext) {
+    const user = await this.ensureUser(actor);
+    const code = randomBytes(3).toString('hex').toUpperCase();
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+
+    await this.db.insert(accountLinkTokens).values({
+      code,
+      userId: user.id,
+      expiresAt,
+    });
+
+    return { code, expiresAt: expiresAt.toISOString() };
+  }
+
+  async redeemLinkCode(actor: ActorContext, code: string) {
+    const normalized = code.trim().toUpperCase();
+    const [token] = await this.db
+      .select()
+      .from(accountLinkTokens)
+      .where(eq(accountLinkTokens.code, normalized))
+      .limit(1);
+
+    if (!token || token.usedAt || token.expiresAt.getTime() < Date.now()) {
+      throw new ProtocolError(400, 'Invalid or expired account link code');
+    }
+
+    const currentUser = await this.ensureUser(actor);
+    if (currentUser.id !== token.userId) {
+      await this.db
+        .update(socialAccounts)
+        .set({ userId: token.userId })
+        .where(eq(socialAccounts.userId, currentUser.id));
+
+      await this.db
+        .update(trades)
+        .set({ userId: token.userId })
+        .where(eq(trades.userId, currentUser.id));
+
+      await this.db
+        .update(users)
+        .set({
+          totalTrades: sql`${users.totalTrades} + ${currentUser.totalTrades}`,
+          winCount: sql`${users.winCount} + ${currentUser.winCount}`,
+        })
+        .where(eq(users.id, token.userId));
+    }
+
+    await this.db
+      .update(accountLinkTokens)
+      .set({ usedAt: new Date() })
+      .where(eq(accountLinkTokens.code, normalized));
+
+    return this.toProfileView(token.userId);
+  }
+
+  async linkExternalWallet(actor: ActorContext, externalPubkey: string) {
+    if (!isValidSolanaAddress(externalPubkey)) {
+      throw new ProtocolError(400, 'Invalid Solana public key');
+    }
+    const user = await this.ensureUser(actor);
+    await this.db
+      .update(users)
+      .set({ externalPubkey })
+      .where(eq(users.id, user.id));
+    return this.toProfileView(user.id);
+  }
+
+  async withdraw(params: {
+    actor: ActorContext;
+    destinationAddress: string;
+    amountUsdc: number;
+  }) {
+    if (!isValidSolanaAddress(params.destinationAddress)) {
+      throw new ProtocolError(400, 'Invalid destination Solana address');
+    }
+    const user = await this.ensureUser(params.actor);
+    if (user.balanceUsdc < params.amountUsdc) {
+      throw new ProtocolError(
+        400,
+        `Insufficient balance ($${user.balanceUsdc.toFixed(2)} USDC)`,
+      );
+    }
+    let txSignature = `sim_wd_${randomBytes(16).toString('hex')}`;
+    if (this.solana) {
+      const onchain = await this.solana.transferUsdc({
+        senderEncryptedKey: user.encryptedSecretKey,
+        destinationAddress: params.destinationAddress,
+        amountUsdc: params.amountUsdc,
+      });
+      txSignature = onchain.signature;
+    }
+
+    const newBalanceUsdc =
+      Math.round((user.balanceUsdc - params.amountUsdc) * 100) / 100;
+    await this.db
+      .update(users)
+      .set({ balanceUsdc: newBalanceUsdc })
+      .where(eq(users.id, user.id));
+    return {
+      amountUsdc: params.amountUsdc,
+      destinationAddress: params.destinationAddress,
+      newBalanceUsdc,
+      txSignature,
+    };
+  }
+
+  async exportPrivateKey(actor: ActorContext) {
+    const user = await this.ensureUser(actor);
+    return exportManagedWalletBase58(
+      user.encryptedSecretKey,
+      this.encryptionKeyHex,
+    );
+  }
+
+  async listMarkets(params: {
+    actor: ActorContext;
+    category?: MarketCategory;
+    filter?: 'trending' | 'live' | 'new' | 'upcoming' | 'curated';
+    query?: string;
+    limit?: number;
+  }): Promise<MarketSummary[]> {
+    const user = await this.ensureUser(params.actor);
+    const community = await this.ensureCommunity(params.actor, user.id);
+    const limit = params.limit ?? 8;
+
+    if (params.category === 'community') {
+      if (!community) return [];
+      const rows = await this.db
+        .select()
+        .from(markets)
+        .where(
+          and(
+            eq(markets.scope, 'community'),
+            eq(markets.communityId, community.id),
+            eq(markets.status, 'open'),
+          ),
+        )
+        .orderBy(desc(markets.totalVolume))
+        .limit(limit);
+      return Promise.all(rows.map((r) => this.toCommunityMarketSummary(r)));
+    }
+
+    const curatedSet = new Set<string>();
+    if (community) {
+      const cRows = await this.db
+        .select({ jupId: curatedMarkets.jupiterMarketId })
+        .from(curatedMarkets)
+        .where(eq(curatedMarkets.communityId, community.id));
+      for (const r of cRows) curatedSet.add(r.jupId);
+    }
+
+    if (params.filter === 'curated') {
+      if (!community) return [];
+      const commRows = await this.db
+        .select()
+        .from(markets)
+        .where(
+          and(
+            eq(markets.scope, 'community'),
+            eq(markets.communityId, community.id),
+            eq(markets.status, 'open'),
+          ),
+        )
+        .orderBy(desc(markets.createdAt))
+        .limit(limit);
+      const commSummaries = await Promise.all(
+        commRows.map((r) => this.toCommunityMarketSummary(r)),
+      );
+
+      const curated: MarketSummary[] = [];
+      for (const jupId of curatedSet) {
+        const jm = await this.jupiter.getMarket(jupId);
+        if (jm) curated.push({ ...jm, curated: true });
+      }
+      return [...curated, ...commSummaries].slice(0, limit);
+    }
+
+    const jupList = params.query
+      ? await this.jupiter.searchMarkets(params.query, limit)
+      : await this.jupiter.listMarkets({
+          category: params.category,
+          filter: params.filter,
+          limit,
+        });
+
+    const enrichedJup = jupList.map((m) => ({
+      ...m,
+      curated: curatedSet.has(m.id),
+    }));
+
+    if (!params.category && !params.query && community) {
+      const commRows = await this.db
+        .select()
+        .from(markets)
+        .where(
+          and(
+            eq(markets.scope, 'community'),
+            eq(markets.communityId, community.id),
+            eq(markets.status, 'open'),
+          ),
+        )
+        .orderBy(desc(markets.createdAt))
+        .limit(4);
+      const commSummaries = await Promise.all(
+        commRows.map((r) => this.toCommunityMarketSummary(r)),
+      );
+      enrichedJup.sort((a, b) => Number(Boolean(b.curated)) - Number(Boolean(a.curated)));
+      return [...commSummaries, ...enrichedJup].slice(0, limit);
+    }
+
+    return enrichedJup.slice(0, limit);
+  }
+
+  private assertCommunityAllowed(
+    community: typeof communities.$inferSelect | null,
+  ) {
+    if (!community) return;
+    if (community.status === 'banned' || community.status === 'suspended') {
+      const why = community.moderationReason
+        ? `: ${community.moderationReason}`
+        : '';
+      throw new ProtocolError(
+        403,
+        `This community is ${community.status} by platform admin${why}`,
+      );
+    }
+  }
+
+  private toCommunityView(c: typeof communities.$inferSelect): CommunityView {
+    return {
+      id: c.id,
+      platform: c.platform,
+      platformCommunityId: c.platformCommunityId,
+      name: c.name,
+      ownerId: c.ownerId,
+      isActive: c.isActive,
+      status: c.status,
+      moderationReason: c.moderationReason,
+      proposalMinVotes: c.proposalMinVotes,
+      challengeWindowHours: c.challengeWindowHours,
+      disputeBondUsdc: c.disputeBondUsdc,
+    };
+  }
+
+  async curateMarket(params: {
+    actor: ActorContext;
+    jupiterMarketId: string;
+  }): Promise<MarketSummary> {
+    const user = await this.ensureUser(params.actor);
+    const community = await this.ensureCommunity(params.actor, user.id);
+    this.assertCommunityAllowed(community);
+    if (!community) {
+      throw new ProtocolError(
+        400,
+        'Run /curate inside a Telegram group or Discord server to pin a Jupiter market',
+      );
+    }
+    const [member] = await this.db
+      .select({ role: communityMembers.role })
+      .from(communityMembers)
+      .where(
+        and(
+          eq(communityMembers.communityId, community.id),
+          eq(communityMembers.userId, user.id),
+        ),
+      )
+      .limit(1);
+    if (!params.actor.isCommunityAdmin && member?.role !== 'admin') {
+      throw new ProtocolError(
+        403,
+        'Only community admins can curate Jupiter markets',
+      );
+    }
+    const jupMarket = await this.jupiter.getMarket(params.jupiterMarketId);
+    if (!jupMarket) {
+      throw new ProtocolError(
+        404,
+        `Jupiter market "${params.jupiterMarketId}" not found`,
+      );
+    }
+
+    await this.db
+      .insert(curatedMarkets)
+      .values({
+        communityId: community.id,
+        jupiterMarketId: jupMarket.id,
+        curatedByUserId: user.id,
+      })
+      .onConflictDoNothing();
+
+    return { ...jupMarket, curated: true };
+  }
+
+  async uncurateMarket(params: {
+    actor: ActorContext;
+    jupiterMarketId: string;
+  }) {
+    const user = await this.ensureUser(params.actor);
+    const community = await this.ensureCommunity(params.actor, user.id);
+    if (!community) {
+      throw new ProtocolError(400, 'Community context required');
+    }
+    const [member] = await this.db
+      .select({ role: communityMembers.role })
+      .from(communityMembers)
+      .where(
+        and(
+          eq(communityMembers.communityId, community.id),
+          eq(communityMembers.userId, user.id),
+        ),
+      )
+      .limit(1);
+    if (!params.actor.isCommunityAdmin && member?.role !== 'admin') {
+      throw new ProtocolError(
+        403,
+        'Only community admins can remove curated markets',
+      );
+    }
+
+    const jupMarket = await this.jupiter.getMarket(params.jupiterMarketId);
+    const targetId = jupMarket?.id ?? params.jupiterMarketId;
+
+    const deleted = await this.db
+      .delete(curatedMarkets)
+      .where(
+        and(
+          eq(curatedMarkets.communityId, community.id),
+          eq(curatedMarkets.jupiterMarketId, targetId),
+        ),
+      )
+      .returning();
+
+    return { removed: deleted.length > 0, jupiterMarketId: targetId };
+  }
+
+  async broadcastMarketResult(marketIdOrShortId: string) {
+    const market = await this.getMarket(marketIdOrShortId);
+    if (market.status !== 'resolved' && market.status !== 'cancelled') {
+      throw new ProtocolError(
+        400,
+        'Market is still open — results can only be broadcast after resolution',
+      );
+    }
+    const targets: Array<{
+      platform: string;
+      platformCommunityId: string;
+      communityName: string;
+    }> = [];
+
+    if (market.source === 'community' && market.communityId) {
+      const [c] = await this.db
+        .select()
+        .from(communities)
+        .where(eq(communities.id, market.communityId))
+        .limit(1);
+      if (c && c.isActive) {
+        targets.push({
+          platform: c.platform,
+          platformCommunityId: c.platformCommunityId,
+          communityName: c.name,
+        });
+      }
+    } else {
+      const rows = await this.db
+        .select({ community: communities, curatedId: curatedMarkets.id })
+        .from(curatedMarkets)
+        .innerJoin(communities, eq(curatedMarkets.communityId, communities.id))
+        .where(eq(curatedMarkets.jupiterMarketId, market.id));
+
+      for (const r of rows) {
+        if (!r.community.isActive) continue;
+        targets.push({
+          platform: r.community.platform,
+          platformCommunityId: r.community.platformCommunityId,
+          communityName: r.community.name,
+        });
+        await this.db
+          .update(curatedMarkets)
+          .set({ resultAnnouncedAt: new Date() })
+          .where(eq(curatedMarkets.id, r.curatedId));
+      }
+    }
+
+    const res = await this.notifier.broadcastMarketResult(market, targets);
+    return { ...res, targetCount: targets.length };
+  }
+
+  async pollAndBroadcastResolvedCuratedMarkets(): Promise<number> {
+    const unannounced = await this.db
+      .select({
+        curatedId: curatedMarkets.id,
+        jupiterMarketId: curatedMarkets.jupiterMarketId,
+        community: communities,
+      })
+      .from(curatedMarkets)
+      .innerJoin(communities, eq(curatedMarkets.communityId, communities.id))
+      .where(isNull(curatedMarkets.resultAnnouncedAt));
+
+    const byMarket = new Map<
+      string,
+      Array<{ curatedId: string; community: typeof communities.$inferSelect }>
+    >();
+    for (const row of unannounced) {
+      if (!row.community.isActive) continue;
+      const list = byMarket.get(row.jupiterMarketId) ?? [];
+      list.push({ curatedId: row.curatedId, community: row.community });
+      byMarket.set(row.jupiterMarketId, list);
+    }
+
+    let totalSent = 0;
+    for (const [jupId, entries] of byMarket.entries()) {
+      const market = await this.jupiter.getMarket(jupId);
+      if (!market || (market.status !== 'resolved' && market.status !== 'cancelled')) {
+        continue;
+      }
+      const res = await this.notifier.broadcastMarketResult(
+        market,
+        entries.map((e) => ({
+          platform: e.community.platform,
+          platformCommunityId: e.community.platformCommunityId,
+          communityName: e.community.name,
+        })),
+      );
+      await this.db
+        .update(curatedMarkets)
+        .set({ resultAnnouncedAt: new Date() })
+        .where(
+          inArray(
+            curatedMarkets.id,
+            entries.map((e) => e.curatedId),
+          ),
+        );
+      totalSent += res.sent;
+    }
+
+    return totalSent;
+  }
+
+  async getMarket(marketIdOrShortId: string): Promise<MarketSummary> {
+    const commRow = await this.findCommunityMarketRow(marketIdOrShortId);
+    if (commRow) return this.toCommunityMarketSummary(commRow);
+
+    const market = await this.jupiter.getMarket(marketIdOrShortId);
+    if (!market) {
+      throw new ProtocolError(404, `Market "${marketIdOrShortId}" not found`);
+    }
+    return market;
+  }
+
+  private async graduateProposal(
+    proposal: typeof marketProposals.$inferSelect,
+  ) {
+    const shortId = generateShortId('C');
+    const closesAt = new Date(
+      Date.now() + proposal.closesInHours * 60 * 60 * 1000,
+    );
+
+    let challengeHours = this.governance.challengeWindowHours;
+    let disputeBond = this.governance.disputeBondUsdc;
+    if (proposal.communityId) {
+      const [c] = await this.db
+        .select({
+          challengeWindowHours: communities.challengeWindowHours,
+          disputeBondUsdc: communities.disputeBondUsdc,
+        })
+        .from(communities)
+        .where(eq(communities.id, proposal.communityId))
+        .limit(1);
+      if (c) {
+        challengeHours = c.challengeWindowHours;
+        disputeBond = c.disputeBondUsdc;
+      }
+    }
+
+    let onchainPubkey: string | null = null;
+    if (this.solana) {
+      const onchain = await this.solana.initializeMarket({
+        marketShortId: shortId,
+        question: proposal.question,
+        closesAtUnix: Math.floor(closesAt.getTime() / 1000),
+        initialLiquidityUsdc: DEFAULT_INITIAL_LIQUIDITY,
+        challengeWindowSecs: Math.round(challengeHours * 3600),
+        disputeBondUsdc: disputeBond,
+      });
+      onchainPubkey = onchain.marketPubkey;
+    }
+
+    const [createdMarket] = await this.db
+      .insert(markets)
+      .values({
+        shortId,
+        onchainPubkey,
+        scope: 'community',
+        communityId: proposal.communityId,
+        creatorUserId: proposal.proposerUserId,
+        question: proposal.question,
+        description: proposal.description,
+        yesPool: DEFAULT_INITIAL_LIQUIDITY,
+        noPool: DEFAULT_INITIAL_LIQUIDITY,
+        totalVolume: 0,
+        status: 'open',
+        closesAt,
+      })
+      .returning();
+
+    const [updatedProposal] = await this.db
+      .update(marketProposals)
+      .set({
+        status: 'approved',
+        graduatedMarketId: createdMarket.id,
+      })
+      .where(eq(marketProposals.id, proposal.id))
+      .returning();
+
+    return { updatedProposal, createdMarket };
+  }
+
+  async proposeMarket(params: {
+    actor: ActorContext;
+    question: string;
+    description?: string;
+    closesInHours: number;
+    requiredVotes?: number;
+  }): Promise<ApproveProposalResult> {
+    const user = await this.ensureUser(params.actor);
+    const community = await this.ensureCommunity(params.actor, user.id);
+    this.assertCommunityAllowed(community);
+    if (!community) {
+      throw new ProtocolError(
+        400,
+        'Community market proposals must be created inside a Telegram group or Discord server',
+      );
+    }
+
+    const requiredVotes = params.requiredVotes ?? community.proposalMinVotes;
+    const [proposal] = await this.db
+      .insert(marketProposals)
+      .values({
+        shortId: generateShortId('P'),
+        communityId: community.id,
+        proposerUserId: user.id,
+        question: params.question.trim(),
+        description: params.description?.trim() ?? null,
+        requiredVotes,
+        closesInHours: params.closesInHours,
+        status: 'pending',
+        expiresAt: new Date(Date.now() + 48 * 60 * 60 * 1000),
+      })
+      .returning();
+
+    await this.db.insert(proposalVotes).values({
+      proposalId: proposal.id,
+      userId: user.id,
+    });
+
+    if (1 >= requiredVotes) {
+      const { updatedProposal, createdMarket } =
+        await this.graduateProposal(proposal);
+      return {
+        proposal: await this.toProposalView(updatedProposal),
+        graduated: true,
+        market: await this.toCommunityMarketSummary(createdMarket),
+      };
+    }
+
+    return {
+      proposal: await this.toProposalView(proposal),
+      graduated: false,
+      market: null,
+    };
+  }
+
+  async listProposals(actor: ActorContext): Promise<MarketProposalView[]> {
+    const user = await this.ensureUser(actor);
+    const community = await this.ensureCommunity(actor, user.id);
+    if (!community) return [];
+
+    const rows = await this.db
+      .select()
+      .from(marketProposals)
+      .where(
+        and(
+          eq(marketProposals.communityId, community.id),
+          eq(marketProposals.status, 'pending'),
+        ),
+      )
+      .orderBy(desc(marketProposals.createdAt))
+      .limit(10);
+
+    return Promise.all(rows.map((r) => this.toProposalView(r)));
+  }
+
+  async approveProposal(params: {
+    actor: ActorContext;
+    proposalIdOrShortId: string;
+  }): Promise<ApproveProposalResult> {
+    const user = await this.ensureUser(params.actor);
+    const trimmed = params.proposalIdOrShortId.trim();
+    const isUuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        trimmed,
+      );
+
+    const [proposal] = await this.db
+      .select()
+      .from(marketProposals)
+      .where(
+        isUuid
+          ? eq(marketProposals.id, trimmed)
+          : eq(marketProposals.shortId, trimmed.toUpperCase()),
+      )
+      .limit(1);
+
+    if (!proposal) {
+      throw new ProtocolError(404, `Proposal "${trimmed}" not found`);
+    }
+
+    if (proposal.status !== 'pending') {
+      let existingMarket: MarketSummary | null = null;
+      if (proposal.graduatedMarketId) {
+        const [mRow] = await this.db
+          .select()
+          .from(markets)
+          .where(eq(markets.id, proposal.graduatedMarketId))
+          .limit(1);
+        if (mRow) existingMarket = await this.toCommunityMarketSummary(mRow);
+      }
+      return {
+        proposal: await this.toProposalView(proposal),
+        graduated: proposal.status === 'approved',
+        market: existingMarket,
+      };
+    }
+
+    const [alreadyVoted] = await this.db
+      .select()
+      .from(proposalVotes)
+      .where(
+        and(
+          eq(proposalVotes.proposalId, proposal.id),
+          eq(proposalVotes.userId, user.id),
+        ),
+      )
+      .limit(1);
+
+    if (alreadyVoted) {
+      throw new ProtocolError(409, 'You already voted to approve this proposal');
+    }
+
+    await this.db.insert(proposalVotes).values({
+      proposalId: proposal.id,
+      userId: user.id,
+    });
+
+    const [{ count }] = await this.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(proposalVotes)
+      .where(eq(proposalVotes.proposalId, proposal.id));
+
+    if (count >= proposal.requiredVotes) {
+      const { updatedProposal, createdMarket } =
+        await this.graduateProposal(proposal);
+      return {
+        proposal: await this.toProposalView(updatedProposal),
+        graduated: true,
+        market: await this.toCommunityMarketSummary(createdMarket),
+      };
+    }
+
+    return {
+      proposal: await this.toProposalView(proposal),
+      graduated: false,
+      market: null,
+    };
+  }
+
+  async trade(params: {
+    actor: ActorContext;
+    marketIdOrShortId: string;
+    side: MarketSide;
+    amountUsdc: number;
+  }): Promise<TradeResult> {
+    const user = await this.ensureUser(params.actor);
+    const community = await this.ensureCommunity(params.actor, user.id);
+    this.assertCommunityAllowed(community);
+
+    // 1. Check if graduated Community Market (CPMM)
+    const commRow = await this.findCommunityMarketRow(params.marketIdOrShortId);
+    if (commRow) {
+      if (commRow.status !== 'open') {
+        throw new ProtocolError(400, 'Community market is no longer open');
+      }
+      if (community && commRow.communityId && commRow.communityId !== community.id) {
+        throw new ProtocolError(403, 'This market belongs to another community');
+      }
+      if (user.balanceUsdc < params.amountUsdc) {
+        throw new ProtocolError(
+          400,
+          `Insufficient balance ($${user.balanceUsdc.toFixed(2)} USDC). Run /faucet to top up.`,
+        );
+      }
+
+      const quote = quoteBuy(
+        commRow.yesPool,
+        commRow.noPool,
+        params.side,
+        params.amountUsdc,
+      );
+
+      let txSignature = `sim_comm_${randomBytes(16).toString('hex')}`;
+      let explorerUrl: string | null = null;
+      let onchainPubkey = commRow.onchainPubkey;
+
+      if (this.solana) {
+        if (!onchainPubkey) {
+          const initRes = await this.solana.initializeMarket({
+            marketShortId: commRow.shortId,
+            question: commRow.question,
+            closesAtUnix: Math.floor(commRow.closesAt.getTime() / 1000),
+            initialLiquidityUsdc: Math.max(1, commRow.yesPool),
+            challengeWindowSecs: Math.round(
+              this.governance.challengeWindowHours * 3600,
+            ),
+            disputeBondUsdc: this.governance.disputeBondUsdc,
+          });
+          onchainPubkey = initRes.marketPubkey;
+        }
+        const buyRes = await this.solana.buyShares({
+          traderEncryptedKey: user.encryptedSecretKey,
+          marketShortId: commRow.shortId,
+          side: params.side,
+          amountUsdc: params.amountUsdc,
+          minSharesOutUsdc: 0,
+        });
+        txSignature = buyRes.signature;
+        explorerUrl = buyRes.explorerUrl;
+      }
+
+      const newBalance =
+        Math.round((user.balanceUsdc - params.amountUsdc) * 100) / 100;
+
+      await this.db
+        .update(users)
+        .set({ balanceUsdc: newBalance, totalTrades: user.totalTrades + 1 })
+        .where(eq(users.id, user.id));
+
+      const [updatedMarket] = await this.db
+        .update(markets)
+        .set({
+          onchainPubkey,
+          yesPool: quote.newYesPool,
+          noPool: quote.newNoPool,
+          totalVolume: commRow.totalVolume + params.amountUsdc,
+        })
+        .where(eq(markets.id, commRow.id))
+        .returning();
+
+      const [existingPos] = await this.db
+        .select()
+        .from(positions)
+        .where(
+          and(
+            eq(positions.marketId, commRow.id),
+            eq(positions.userId, user.id),
+            eq(positions.side, params.side),
+          ),
+        )
+        .limit(1);
+
+      if (existingPos) {
+        await this.db
+          .update(positions)
+          .set({
+            shares: existingPos.shares + quote.sharesOut,
+            costBasis: existingPos.costBasis + params.amountUsdc,
+            updatedAt: new Date(),
+          })
+          .where(eq(positions.id, existingPos.id));
+      } else {
+        await this.db.insert(positions).values({
+          marketId: commRow.id,
+          userId: user.id,
+          communityId: community?.id ?? commRow.communityId,
+          side: params.side,
+          shares: quote.sharesOut,
+          costBasis: params.amountUsdc,
+        });
+      }
+
+      const [tradeRow] = await this.db
+        .insert(trades)
+        .values({
+          marketId: commRow.id,
+          userId: user.id,
+          communityId: community?.id ?? commRow.communityId,
+          side: params.side,
+          amountUsdc: params.amountUsdc,
+          sharesOut: quote.sharesOut,
+          priceAfter: quote.effectivePrice,
+          txSignature,
+        })
+        .returning();
+
+      return {
+        tradeId: tradeRow.id,
+        market: await this.toCommunityMarketSummary(updatedMarket),
+        side: params.side,
+        amountUsdc: params.amountUsdc,
+        sharesOut: quote.sharesOut,
+        effectivePrice: quote.effectivePrice,
+        txSignature,
+        explorerUrl,
+        newBalanceUsdc: newBalance,
+      };
+    }
+
+    // 2. Jupiter Prediction Market
+    const jupMarket = await this.jupiter.getMarket(params.marketIdOrShortId);
+    if (!jupMarket) {
+      throw new ProtocolError(
+        404,
+        `Market "${params.marketIdOrShortId}" not found`,
+      );
+    }
+    if (jupMarket.status !== 'open') {
+      throw new ProtocolError(400, 'Jupiter market is no longer open');
+    }
+    if (
+      this.jupiter.mode === 'simulated' &&
+      user.balanceUsdc < params.amountUsdc
+    ) {
+      throw new ProtocolError(
+        400,
+        `Insufficient balance ($${user.balanceUsdc.toFixed(2)} USDC). Run /faucet to top up.`,
+      );
+    }
+
+    const exec = await this.jupiter.executeOrder({
+      traderEncryptedKey: user.encryptedSecretKey,
+      market: jupMarket,
+      side: params.side,
+      amountUsdc: params.amountUsdc,
+    });
+
+    const marketRow = await this.ensureJupiterMarketRow(jupMarket, user.id);
+    const newBalance =
+      this.jupiter.mode === 'simulated'
+        ? Math.round((user.balanceUsdc - params.amountUsdc) * 100) / 100
+        : user.balanceUsdc;
+
+    await this.db
+      .update(users)
+      .set({ balanceUsdc: newBalance, totalTrades: user.totalTrades + 1 })
+      .where(eq(users.id, user.id));
+
+    const [existingPos] = await this.db
+      .select()
+      .from(positions)
+      .where(
+        and(
+          eq(positions.marketId, marketRow.id),
+          eq(positions.userId, user.id),
+          eq(positions.side, params.side),
+        ),
+      )
+      .limit(1);
+
+    if (existingPos) {
+      await this.db
+        .update(positions)
+        .set({
+          shares: existingPos.shares + exec.sharesOut,
+          costBasis: existingPos.costBasis + params.amountUsdc,
+          updatedAt: new Date(),
+        })
+        .where(eq(positions.id, existingPos.id));
+    } else {
+      await this.db.insert(positions).values({
+        marketId: marketRow.id,
+        userId: user.id,
+        communityId: community?.id ?? null,
+        side: params.side,
+        shares: exec.sharesOut,
+        costBasis: params.amountUsdc,
+      });
+    }
+
+    const [tradeRow] = await this.db
+      .insert(trades)
+      .values({
+        marketId: marketRow.id,
+        userId: user.id,
+        communityId: community?.id ?? null,
+        side: params.side,
+        amountUsdc: params.amountUsdc,
+        sharesOut: exec.sharesOut,
+        priceAfter: exec.effectivePrice,
+        txSignature: exec.txSignature,
+      })
+      .returning();
+
+    return {
+      tradeId: tradeRow.id,
+      market: jupMarket,
+      side: params.side,
+      amountUsdc: params.amountUsdc,
+      sharesOut: exec.sharesOut,
+      effectivePrice: exec.effectivePrice,
+      txSignature: exec.txSignature,
+      explorerUrl: exec.explorerUrl,
+      newBalanceUsdc: newBalance,
+    };
+  }
+
+  private async creditWinners(marketId: string, outcome: MarketSide) {
+    const winners = await this.db
+      .select({ userId: positions.userId })
+      .from(positions)
+      .where(and(eq(positions.marketId, marketId), eq(positions.side, outcome)));
+
+    if (winners.length > 0) {
+      const winnerIds = [...new Set(winners.map((w) => w.userId))];
+      await this.db
+        .update(users)
+        .set({ winCount: sql`${users.winCount} + 1` })
+        .where(inArray(users.id, winnerIds));
+    }
+  }
+
+  async resolveMarket(params: {
+    actor: ActorContext;
+    marketIdOrShortId: string;
+    outcome: MarketSide;
+  }): Promise<MarketSummary> {
+    const user = await this.ensureUser(params.actor);
+    const commRow = await this.findCommunityMarketRow(params.marketIdOrShortId);
+    if (!commRow) {
+      throw new ProtocolError(
+        400,
+        'Only community-approved markets can be resolved here (Jupiter markets resolve automatically)',
+      );
+    }
+    if (commRow.status !== 'open') {
+      throw new ProtocolError(400, `Market is already ${commRow.status}`);
+    }
+    if (commRow.creatorUserId !== user.id && !params.actor.isCommunityAdmin) {
+      throw new ProtocolError(
+        403,
+        'Only the proposer or a community admin can propose a resolution',
+      );
+    }
+
+    let challengeHours = this.governance.challengeWindowHours;
+    if (commRow.communityId) {
+      const [c] = await this.db
+        .select({ challengeWindowHours: communities.challengeWindowHours })
+        .from(communities)
+        .where(eq(communities.id, commRow.communityId))
+        .limit(1);
+      if (c) challengeHours = c.challengeWindowHours;
+    }
+
+    if (this.solana && commRow.onchainPubkey) {
+      await this.solana.proposeResolution({
+        marketShortId: commRow.shortId,
+        outcome: params.outcome,
+      });
+    }
+
+    if (challengeHours <= 0) {
+      const [updated] = await this.db
+        .update(markets)
+        .set({
+          status: 'resolved',
+          outcome: params.outcome,
+          proposedOutcome: params.outcome,
+          proposedByUserId: user.id,
+          resolvedAt: new Date(),
+        })
+        .where(eq(markets.id, commRow.id))
+        .returning();
+      await this.creditWinners(commRow.id, params.outcome);
+      return this.toCommunityMarketSummary(updated);
+    }
+
+    const challengeEndsAt = new Date(
+      Date.now() + challengeHours * 60 * 60 * 1000,
+    );
+    const [updated] = await this.db
+      .update(markets)
+      .set({
+        status: 'proposed',
+        proposedOutcome: params.outcome,
+        proposedByUserId: user.id,
+        challengeEndsAt,
+      })
+      .where(eq(markets.id, commRow.id))
+      .returning();
+
+    return this.toCommunityMarketSummary(updated);
+  }
+
+  async finalizeMarket(params: {
+    actor: ActorContext;
+    marketIdOrShortId: string;
+  }): Promise<MarketSummary> {
+    await this.ensureUser(params.actor);
+    const commRow = await this.findCommunityMarketRow(params.marketIdOrShortId);
+    if (!commRow) throw new ProtocolError(404, 'Community market not found');
+
+    if (commRow.status !== 'proposed' || !commRow.proposedOutcome) {
+      throw new ProtocolError(
+        400,
+        `Market is "${commRow.status}" and cannot be finalized`,
+      );
+    }
+    if (commRow.challengeEndsAt && Date.now() < commRow.challengeEndsAt.getTime()) {
+      throw new ProtocolError(
+        400,
+        `Challenge window is still open until ${commRow.challengeEndsAt.toISOString()}`,
+      );
+    }
+
+    if (this.solana && commRow.onchainPubkey) {
+      await this.solana.finalizeMarket(commRow.shortId);
+    }
+
+    const [updated] = await this.db
+      .update(markets)
+      .set({
+        status: 'resolved',
+        outcome: commRow.proposedOutcome,
+        resolvedAt: new Date(),
+      })
+      .where(eq(markets.id, commRow.id))
+      .returning();
+
+    await this.creditWinners(commRow.id, commRow.proposedOutcome);
+    return this.toCommunityMarketSummary(updated);
+  }
+
+  async disputeMarket(params: {
+    actor: ActorContext;
+    marketIdOrShortId: string;
+    reason: string;
+  }): Promise<MarketSummary> {
+    const user = await this.ensureUser(params.actor);
+    const commRow = await this.findCommunityMarketRow(params.marketIdOrShortId);
+    if (!commRow) throw new ProtocolError(404, 'Community market not found');
+
+    if (commRow.status !== 'proposed') {
+      throw new ProtocolError(
+        400,
+        'Only markets in the proposed challenge window can be disputed',
+      );
+    }
+    if (commRow.challengeEndsAt && Date.now() >= commRow.challengeEndsAt.getTime()) {
+      throw new ProtocolError(400, 'Challenge window has already closed');
+    }
+
+    const userPos = await this.db
+      .select({ id: positions.id })
+      .from(positions)
+      .where(
+        and(eq(positions.marketId, commRow.id), eq(positions.userId, user.id)),
+      )
+      .limit(1);
+
+    if (userPos.length === 0) {
+      throw new ProtocolError(
+        403,
+        'Only traders holding a position in this market can file a dispute',
+      );
+    }
+
+    let bond = this.governance.disputeBondUsdc;
+    if (commRow.communityId) {
+      const [c] = await this.db
+        .select({ disputeBondUsdc: communities.disputeBondUsdc })
+        .from(communities)
+        .where(eq(communities.id, commRow.communityId))
+        .limit(1);
+      if (c) bond = c.disputeBondUsdc;
+    }
+    if (bond > 0) {
+      if (user.balanceUsdc < bond) {
+        throw new ProtocolError(
+          400,
+          `Dispute requires a $${bond} USDC anti-spam bond (your balance: $${user.balanceUsdc.toFixed(2)})`,
+        );
+      }
+      await this.db
+        .update(users)
+        .set({ balanceUsdc: Math.round((user.balanceUsdc - bond) * 100) / 100 })
+        .where(eq(users.id, user.id));
+    }
+
+    if (this.solana && commRow.onchainPubkey) {
+      await this.solana.disputeResolution({
+        disputerEncryptedKey: user.encryptedSecretKey,
+        marketShortId: commRow.shortId,
+        bondUsdc: bond,
+      });
+    }
+
+    const [updated] = await this.db
+      .update(markets)
+      .set({
+        status: 'disputed',
+        disputedByUserId: user.id,
+        disputeReason: params.reason.trim(),
+        disputeBondUsdc: bond,
+      })
+      .where(eq(markets.id, commRow.id))
+      .returning();
+
+    return this.toCommunityMarketSummary(updated);
+  }
+
+  async ruleDispute(params: {
+    actor: ActorContext;
+    marketIdOrShortId: string;
+    ruling: DisputeRuling;
+  }): Promise<MarketSummary> {
+    const user = await this.ensureUser(params.actor);
+    const community = await this.ensureCommunity(params.actor, user.id);
+    const commRow = await this.findCommunityMarketRow(params.marketIdOrShortId);
+    if (!commRow) throw new ProtocolError(404, 'Community market not found');
+
+    if (commRow.status !== 'disputed') {
+      throw new ProtocolError(400, 'Market is not currently disputed');
+    }
+
+    const isArbiter = this.isProtocolArbiter(params.actor);
+    let isCouncil = Boolean(params.actor.isCommunityAdmin);
+    if (!isCouncil && community) {
+      const [member] = await this.db
+        .select({ role: communityMembers.role })
+        .from(communityMembers)
+        .where(
+          and(
+            eq(communityMembers.communityId, community.id),
+            eq(communityMembers.userId, user.id),
+          ),
+        )
+        .limit(1);
+      isCouncil = member?.role === 'admin' || member?.role === 'trusted';
+    }
+
+    if (!isArbiter && !isCouncil) {
+      throw new ProtocolError(
+        403,
+        'Only the Community Council or a Protocol Arbiter can rule on disputes',
+      );
+    }
+    if (!isArbiter && commRow.proposedByUserId === user.id) {
+      throw new ProtocolError(
+        403,
+        'The admin who proposed the disputed outcome cannot rule on their own dispute — escalate to another Council member or Protocol Arbiter',
+      );
+    }
+
+    if (this.solana && commRow.onchainPubkey && commRow.disputedByUserId) {
+      const [disputer] = await this.db
+        .select({ managedPubkey: users.managedPubkey })
+        .from(users)
+        .where(eq(users.id, commRow.disputedByUserId))
+        .limit(1);
+      if (disputer) {
+        await this.solana.ruleDispute({
+          marketShortId: commRow.shortId,
+          disputerAddress: disputer.managedPubkey,
+          ruling: params.ruling,
+        });
+      }
+    }
+
+    const overturned =
+      params.ruling === 'cancel' || params.ruling !== commRow.proposedOutcome;
+
+    if (overturned && commRow.disputedByUserId && commRow.disputeBondUsdc > 0) {
+      await this.db
+        .update(users)
+        .set({
+          balanceUsdc: sql`${users.balanceUsdc} + ${commRow.disputeBondUsdc}`,
+        })
+        .where(eq(users.id, commRow.disputedByUserId));
+    }
+
+    const [updated] = await this.db
+      .update(markets)
+      .set(
+        params.ruling === 'cancel'
+          ? { status: 'cancelled', outcome: null, resolvedAt: new Date() }
+          : {
+              status: 'resolved',
+              outcome: params.ruling,
+              resolvedAt: new Date(),
+            },
+      )
+      .where(eq(markets.id, commRow.id))
+      .returning();
+
+    if (params.ruling !== 'cancel') {
+      await this.creditWinners(commRow.id, params.ruling);
+    }
+
+    return this.toCommunityMarketSummary(updated);
+  }
+
+  async claimWinnings(params: {
+    actor: ActorContext;
+    marketIdOrShortId: string;
+  }) {
+    const user = await this.ensureUser(params.actor);
+    const commRow = await this.findCommunityMarketRow(params.marketIdOrShortId);
+    if (!commRow) {
+      throw new ProtocolError(404, 'Community market not found');
+    }
+    if (commRow.status === 'open') {
+      throw new ProtocolError(400, 'Market has not been resolved yet');
+    }
+
+    const userPositions = await this.db
+      .select()
+      .from(positions)
+      .where(
+        and(eq(positions.marketId, commRow.id), eq(positions.userId, user.id)),
+      );
+
+    let totalPayout = 0;
+    for (const pos of userPositions) {
+      const payout = calculateClaimablePayout({
+        status: commRow.status,
+        outcome: commRow.outcome,
+        positionSide: pos.side,
+        shares: pos.shares,
+        costBasis: pos.costBasis,
+        claimed: pos.claimed,
+      });
+      if (payout > 0) {
+        await this.db
+          .update(positions)
+          .set({ claimed: true })
+          .where(eq(positions.id, pos.id));
+        totalPayout += payout;
+      }
+    }
+
+    if (totalPayout <= 0) {
+      throw new ProtocolError(400, 'No claimable winnings for this market');
+    }
+
+    if (this.solana && commRow.onchainPubkey) {
+      await this.solana.claimWinnings({
+        traderEncryptedKey: user.encryptedSecretKey,
+        marketShortId: commRow.shortId,
+      });
+    }
+
+    const newBalanceUsdc =
+      Math.round((user.balanceUsdc + totalPayout) * 100) / 100;
+    await this.db
+      .update(users)
+      .set({ balanceUsdc: newBalanceUsdc })
+      .where(eq(users.id, user.id));
+
+    return {
+      payoutUsdc: Math.round(totalPayout * 100) / 100,
+      newBalanceUsdc,
+    };
+  }
+
+  async getPortfolio(actor: ActorContext) {
+    const user = await this.ensureUser(actor);
+    const rows = await this.db
+      .select({ pos: positions, market: markets })
+      .from(positions)
+      .innerJoin(markets, eq(positions.marketId, markets.id))
+      .where(eq(positions.userId, user.id));
+
+    const result: PositionView[] = [];
+    for (const { pos, market } of rows) {
+      const isCommunity = market.scope === 'community';
+      const live =
+        !isCommunity && market.onchainPubkey
+          ? await this.jupiter.getMarket(market.onchainPubkey)
+          : null;
+      const status = live?.status ?? market.status;
+      const outcome = live?.outcome ?? market.outcome;
+      const currentPrice = isCommunity
+        ? pos.side === 'yes'
+          ? getOdds(market.yesPool, market.noPool).yesProbability
+          : getOdds(market.yesPool, market.noPool).noProbability
+        : live
+          ? pos.side === 'yes'
+            ? live.yesPrice
+            : live.noPrice
+          : 0.5;
+
+      const claimablePayout = calculateClaimablePayout({
+        status,
+        outcome,
+        positionSide: pos.side,
+        shares: pos.shares,
+        costBasis: pos.costBasis,
+        claimed: pos.claimed,
+      });
+
+      result.push({
+        positionId: pos.id,
+        marketId: isCommunity ? market.id : market.onchainPubkey || market.id,
+        marketShortId: market.shortId,
+        question: market.question,
+        status,
+        outcome,
+        side: pos.side,
+        shares: Math.round(pos.shares * 100) / 100,
+        costBasis: Math.round(pos.costBasis * 100) / 100,
+        currentOdds: Math.round(currentPrice * 1000) / 10,
+        estimatedValue:
+          status === 'open'
+            ? Math.round(pos.shares * currentPrice * 100) / 100
+            : claimablePayout,
+        claimablePayout,
+        claimed: pos.claimed,
+      });
+    }
+
+    return {
+      profile: await this.toProfileView(user.id),
+      positions: result,
+    };
+  }
+
+  async getLeaderboard(params: {
+    actor: ActorContext;
+    scope: 'community' | 'global';
+    limit?: number;
+  }) {
+    const user = await this.ensureUser(params.actor);
+    const community = await this.ensureCommunity(params.actor, user.id);
+    const limit = params.limit ?? 10;
+
+    const tradeRows =
+      params.scope === 'community' && community
+        ? await this.db
+            .select()
+            .from(trades)
+            .where(eq(trades.communityId, community.id))
+        : await this.db.select().from(trades);
+
+    const volumeByUser = new Map<string, number>();
+    for (const t of tradeRows) {
+      volumeByUser.set(t.userId, (volumeByUser.get(t.userId) ?? 0) + t.amountUsdc);
+    }
+
+    const userIds = [...volumeByUser.keys()];
+    if (userIds.length === 0) {
+      return { scope: params.scope, entries: [] };
+    }
+
+    const userRows = await this.db
+      .select()
+      .from(users)
+      .where(inArray(users.id, userIds));
+
+    userRows.sort((a, b) => {
+      const accA = a.totalTrades > 0 ? a.winCount / a.totalTrades : 0;
+      const accB = b.totalTrades > 0 ? b.winCount / b.totalTrades : 0;
+      if (accB !== accA) return accB - accA;
+      return (volumeByUser.get(b.id) ?? 0) - (volumeByUser.get(a.id) ?? 0);
+    });
+
+    const entries: LeaderboardEntry[] = userRows.slice(0, limit).map((u, idx) => ({
+      rank: idx + 1,
+      userId: u.id,
+      displayName: u.displayName,
+      totalTrades: u.totalTrades,
+      winCount: u.winCount,
+      accuracyPercent:
+        u.totalTrades > 0 ? Math.round((u.winCount / u.totalTrades) * 1000) / 10 : 0,
+      totalVolume: Math.round((volumeByUser.get(u.id) ?? 0) * 100) / 100,
+    }));
+
+    return { scope: params.scope, entries };
+  }
+
+  private async toBattleView(
+    battle: typeof battles.$inferSelect,
+  ): Promise<BattleView> {
+    const bComms = await this.db
+      .select({ community: communities })
+      .from(battleCommunities)
+      .innerJoin(communities, eq(battleCommunities.communityId, communities.id))
+      .where(eq(battleCommunities.battleId, battle.id));
+
+    const bMarkets = await this.db
+      .select({ marketId: battleMarkets.marketId })
+      .from(battleMarkets)
+      .where(eq(battleMarkets.battleId, battle.id));
+    const marketIdSet = new Set(bMarkets.map((m) => m.marketId));
+
+    const statsInputs = [];
+    for (const { community } of bComms) {
+      const cTrades = await this.db
+        .select()
+        .from(trades)
+        .where(eq(trades.communityId, community.id));
+
+      const filteredTrades =
+        marketIdSet.size > 0
+          ? cTrades.filter((t) => marketIdSet.has(t.marketId))
+          : cTrades;
+
+      const totalVolume = filteredTrades.reduce((sum, t) => sum + t.amountUsdc, 0);
+      const activeTraders = new Set(filteredTrades.map((t) => t.userId)).size;
+
+      const cPositions = await this.db
+        .select({ pos: positions, market: markets })
+        .from(positions)
+        .innerJoin(markets, eq(positions.marketId, markets.id))
+        .where(eq(positions.communityId, community.id));
+
+      let winningShares = 0;
+      let totalResolvedShares = 0;
+      for (const { pos, market } of cPositions) {
+        if (marketIdSet.size > 0 && !marketIdSet.has(market.id)) continue;
+        if (market.status !== 'resolved' || !market.outcome) continue;
+        totalResolvedShares += pos.shares;
+        if (pos.side === market.outcome) winningShares += pos.shares;
+      }
+
+      statsInputs.push({
+        communityId: community.id,
+        communityName: community.name,
+        platform: community.platform,
+        winningShares,
+        totalResolvedShares,
+        totalVolume,
+        activeTraders,
+      });
+    }
+
+    let winnerCommunityName: string | null = null;
+    if (battle.winnerCommunityId) {
+      const [wc] = await this.db
+        .select({ name: communities.name })
+        .from(communities)
+        .where(eq(communities.id, battle.winnerCommunityId))
+        .limit(1);
+      winnerCommunityName = wc?.name ?? null;
+    }
+
+    return {
+      id: battle.id,
+      title: battle.title,
+      description: battle.description,
+      status: battle.status,
+      startsAt: battle.startsAt.toISOString(),
+      endsAt: battle.endsAt.toISOString(),
+      prizePoolUsdc: Math.round(battle.prizePoolUsdc * 100) / 100,
+      winnerCommunityId: battle.winnerCommunityId,
+      winnerCommunityName,
+      rewardDistributedAt: battle.rewardDistributedAt?.toISOString() ?? null,
+      marketCount: marketIdSet.size,
+      standings: rankBattleCommunities(statsInputs),
+    };
+  }
+
+  async createBattle(params: {
+    actor: ActorContext;
+    title: string;
+    description?: string;
+    durationDays: number;
+    jupiterMarketIds?: string[];
+  }): Promise<BattleView> {
+    const user = await this.ensureUser(params.actor);
+    const community = await this.ensureCommunity(params.actor, user.id);
+
+    const [battle] = await this.db
+      .insert(battles)
+      .values({
+        title: params.title.trim(),
+        description: params.description?.trim() ?? null,
+        status: 'active',
+        endsAt: new Date(Date.now() + params.durationDays * 24 * 60 * 60 * 1000),
+      })
+      .returning();
+
+    if (community) {
+      await this.db
+        .insert(battleCommunities)
+        .values({ battleId: battle.id, communityId: community.id })
+        .onConflictDoNothing();
+    }
+
+    const jupMarkets = params.jupiterMarketIds?.length
+      ? (
+          await Promise.all(
+            params.jupiterMarketIds.map((id) => this.jupiter.getMarket(id)),
+          )
+        ).filter((m): m is MarketSummary => m !== null)
+      : await this.jupiter.listMarkets({ limit: 5 });
+
+    for (const jm of jupMarkets) {
+      const row = await this.ensureJupiterMarketRow(jm, user.id);
+      await this.db
+        .insert(battleMarkets)
+        .values({ battleId: battle.id, marketId: row.id })
+        .onConflictDoNothing();
+    }
+
+    return this.toBattleView(battle);
+  }
+
+  async joinBattle(params: { actor: ActorContext; battleId: string }) {
+    const user = await this.ensureUser(params.actor);
+    const community = await this.ensureCommunity(params.actor, user.id);
+    if (!community) {
+      throw new ProtocolError(400, 'Must join a battle from inside a community');
+    }
+
+    const [battle] = await this.db
+      .select()
+      .from(battles)
+      .where(eq(battles.id, params.battleId))
+      .limit(1);
+    if (!battle) throw new ProtocolError(404, 'Battle not found');
+
+    await this.db
+      .insert(battleCommunities)
+      .values({ battleId: battle.id, communityId: community.id })
+      .onConflictDoNothing();
+
+    return this.toBattleView(battle);
+  }
+
+  async listBattles(): Promise<BattleView[]> {
+    const rows = await this.db
+      .select()
+      .from(battles)
+      .orderBy(desc(battles.createdAt))
+      .limit(20);
+    return Promise.all(rows.map((b) => this.toBattleView(b)));
+  }
+
+  async getBattle(battleId: string): Promise<BattleView> {
+    const [battle] = await this.db
+      .select()
+      .from(battles)
+      .where(eq(battles.id, battleId))
+      .limit(1);
+    if (!battle) throw new ProtocolError(404, 'Battle not found');
+    return this.toBattleView(battle);
+  }
+
+  async adminCreateBattle(params: {
+    title: string;
+    description?: string;
+    durationDays: number;
+    prizePoolUsdc: number;
+    communityIds: string[];
+    jupiterMarketIds?: string[];
+  }): Promise<BattleView> {
+    const endsAt = new Date(
+      Date.now() + params.durationDays * 24 * 60 * 60 * 1000,
+    );
+    const [battle] = await this.db
+      .insert(battles)
+      .values({
+        title: params.title.trim(),
+        description: params.description?.trim() ?? null,
+        status: 'active',
+        prizePoolUsdc: Math.round(params.prizePoolUsdc * 100) / 100,
+        endsAt,
+      })
+      .returning();
+
+    if (this.solana) {
+      const shortBattleId = battle.id.replace(/-/g, '').slice(0, 32);
+      await this.solana
+        .createAndFundBattle({
+          battleId: shortBattleId,
+          endsAtUnix: Math.floor(endsAt.getTime() / 1000),
+          prizePoolUsdc: params.prizePoolUsdc,
+        })
+        .catch((err) => {
+          console.error('[api] On-chain createAndFundBattle failed:', err);
+        });
+    }
+
+    if (params.communityIds.length > 0) {
+      await this.db
+        .insert(battleCommunities)
+        .values(
+          params.communityIds.map((communityId) => ({
+            battleId: battle.id,
+            communityId,
+          })),
+        )
+        .onConflictDoNothing();
+    }
+
+    // Attach trending Jupiter markets if any system user exists to anchor market rows
+    const [anyUser] = await this.db.select({ id: users.id }).from(users).limit(1);
+    if (anyUser) {
+      const jupMarkets = params.jupiterMarketIds?.length
+        ? (
+            await Promise.all(
+              params.jupiterMarketIds.map((id) => this.jupiter.getMarket(id)),
+            )
+          ).filter((m): m is MarketSummary => m !== null)
+        : await this.jupiter.listMarkets({ limit: 5 });
+
+      for (const jm of jupMarkets) {
+        const row = await this.ensureJupiterMarketRow(jm, anyUser.id);
+        await this.db
+          .insert(battleMarkets)
+          .values({ battleId: battle.id, marketId: row.id })
+          .onConflictDoNothing();
+      }
+    }
+
+    return this.toBattleView(battle);
+  }
+
+  async adminAddCommunityToBattle(params: {
+    battleId: string;
+    communityId: string;
+  }): Promise<BattleView> {
+    const [battle] = await this.db
+      .select()
+      .from(battles)
+      .where(eq(battles.id, params.battleId))
+      .limit(1);
+    if (!battle) throw new ProtocolError(404, 'Battle not found');
+
+    const [comm] = await this.db
+      .select()
+      .from(communities)
+      .where(eq(communities.id, params.communityId))
+      .limit(1);
+    if (!comm) throw new ProtocolError(404, 'Community not found');
+
+    await this.db
+      .insert(battleCommunities)
+      .values({ battleId: battle.id, communityId: comm.id })
+      .onConflictDoNothing();
+
+    return this.toBattleView(battle);
+  }
+
+  async adminSettleBattle(params: {
+    battleId: string;
+    winnerCommunityId?: string;
+  }) {
+    const [battle] = await this.db
+      .select()
+      .from(battles)
+      .where(eq(battles.id, params.battleId))
+      .limit(1);
+    if (!battle) throw new ProtocolError(404, 'Battle not found');
+    if (battle.status === 'completed') {
+      throw new ProtocolError(400, 'Battle has already been settled');
+    }
+
+    const view = await this.toBattleView(battle);
+    const winnerId =
+      params.winnerCommunityId || view.standings[0]?.communityId;
+    if (!winnerId) {
+      throw new ProtocolError(
+        400,
+        'No participating communities in this battle to award',
+      );
+    }
+
+    const [winnerComm] = await this.db
+      .select()
+      .from(communities)
+      .where(eq(communities.id, winnerId))
+      .limit(1);
+    if (!winnerComm) throw new ProtocolError(404, 'Winner community not found');
+
+    // Find active traders in the winning community (fallback to community members)
+    const commTrades = await this.db
+      .select({ userId: trades.userId })
+      .from(trades)
+      .where(eq(trades.communityId, winnerId));
+    let recipientIds = [...new Set(commTrades.map((t) => t.userId))];
+
+    if (recipientIds.length === 0) {
+      const members = await this.db
+        .select({ userId: communityMembers.userId })
+        .from(communityMembers)
+        .where(eq(communityMembers.communityId, winnerId));
+      recipientIds = [...new Set(members.map((m) => m.userId))];
+    }
+
+    const rewardedTraders = recipientIds.length;
+    const perTraderUsdc =
+      battle.prizePoolUsdc > 0 && rewardedTraders > 0
+        ? Math.round((battle.prizePoolUsdc / rewardedTraders) * 100) / 100
+        : 0;
+
+    if (perTraderUsdc > 0 && recipientIds.length > 0) {
+      await this.db
+        .update(users)
+        .set({
+          balanceUsdc: sql`${users.balanceUsdc} + ${perTraderUsdc}`,
+        })
+        .where(inArray(users.id, recipientIds));
+    }
+
+    const [updated] = await this.db
+      .update(battles)
+      .set({
+        status: 'completed',
+        winnerCommunityId: winnerId,
+        rewardDistributedAt: new Date(),
+      })
+      .where(eq(battles.id, battle.id))
+      .returning();
+
+    const participants = await this.db
+      .select({ community: communities })
+      .from(battleCommunities)
+      .innerJoin(communities, eq(battleCommunities.communityId, communities.id))
+      .where(eq(battleCommunities.battleId, battle.id));
+
+    const targets = participants
+      .filter((p) => p.community.isActive)
+      .map((p) => ({
+        platform: p.community.platform,
+        platformCommunityId: p.community.platformCommunityId,
+        communityName: p.community.name,
+      }));
+
+    const broadcast = await this.notifier.broadcastBattleWinner({
+      battleTitle: battle.title,
+      winnerCommunityName: winnerComm.name,
+      prizePoolUsdc: battle.prizePoolUsdc,
+      rewardedTraders,
+      perTraderUsdc,
+      targets,
+    });
+
+    return {
+      battle: await this.toBattleView(updated),
+      rewardedTraders,
+      perTraderUsdc,
+      broadcastSent: broadcast.sent,
+    };
+  }
+
+  async adminSetCommunityActive(params: {
+    communityId: string;
+    isActive: boolean;
+  }): Promise<CommunityView> {
+    const [updated] = await this.db
+      .update(communities)
+      .set({
+        isActive: params.isActive,
+        status: params.isActive ? 'active' : 'paused',
+      })
+      .where(eq(communities.id, params.communityId))
+      .returning();
+
+    if (!updated) throw new ProtocolError(404, 'Community not found');
+    return this.toCommunityView(updated);
+  }
+
+  async adminModerateCommunity(params: {
+    communityId: string;
+    status: CommunityStatus;
+    reason?: string;
+  }): Promise<CommunityView> {
+    const [updated] = await this.db
+      .update(communities)
+      .set({
+        status: params.status,
+        isActive: params.status === 'active',
+        moderationReason:
+          params.status === 'active' ? null : (params.reason?.trim() ?? null),
+      })
+      .where(eq(communities.id, params.communityId))
+      .returning();
+
+    if (!updated) throw new ProtocolError(404, 'Community not found');
+    return this.toCommunityView(updated);
+  }
+
+  async listCommunities(): Promise<CommunityView[]> {
+    const rows = await this.db
+      .select()
+      .from(communities)
+      .orderBy(desc(communities.createdAt))
+      .limit(50);
+    return rows.map((c) => this.toCommunityView(c));
+  }
+
+  async registerOwner(params: {
+    email: string;
+    password: string;
+    displayName: string;
+  }) {
+    const email = params.email.trim().toLowerCase();
+    const [existing] = await this.db
+      .select()
+      .from(dashboardOwners)
+      .where(eq(dashboardOwners.email, email))
+      .limit(1);
+    if (existing) {
+      throw new ProtocolError(409, 'An account with this email already exists');
+    }
+
+    const [owner] = await this.db
+      .insert(dashboardOwners)
+      .values({
+        email,
+        displayName: params.displayName.trim(),
+        passwordHash: hashPassword(params.password),
+      })
+      .returning();
+
+    const token = signOwnerToken(
+      { ownerId: owner.id, email: owner.email, displayName: owner.displayName },
+      this.tokenSecret,
+    );
+    return {
+      owner: { id: owner.id, email: owner.email, displayName: owner.displayName },
+      token,
+    };
+  }
+
+  async loginOwner(params: { email: string; password: string }) {
+    const email = params.email.trim().toLowerCase();
+    const [owner] = await this.db
+      .select()
+      .from(dashboardOwners)
+      .where(eq(dashboardOwners.email, email))
+      .limit(1);
+
+    if (!owner || !verifyPassword(params.password, owner.passwordHash)) {
+      throw new ProtocolError(401, 'Invalid email or password');
+    }
+
+    const token = signOwnerToken(
+      { ownerId: owner.id, email: owner.email, displayName: owner.displayName },
+      this.tokenSecret,
+    );
+    return {
+      owner: { id: owner.id, email: owner.email, displayName: owner.displayName },
+      token,
+    };
+  }
+
+  async loginOrRegisterTelegramOwner(params: {
+    telegramUserId: string;
+    handle: string;
+    displayName: string;
+  }) {
+    const email = `tg_${params.telegramUserId}@telegram.local`;
+    let [owner] = await this.db
+      .select()
+      .from(dashboardOwners)
+      .where(eq(dashboardOwners.email, email))
+      .limit(1);
+
+    if (!owner) {
+      [owner] = await this.db
+        .insert(dashboardOwners)
+        .values({
+          email,
+          displayName: params.displayName || `@${params.handle}`,
+          passwordHash: hashPassword(randomBytes(24).toString('hex')),
+        })
+        .returning();
+    }
+
+    const token = signOwnerToken(
+      { ownerId: owner.id, email: owner.email, displayName: owner.displayName },
+      this.tokenSecret,
+    );
+    return {
+      owner: { id: owner.id, email: owner.email, displayName: owner.displayName },
+      token,
+    };
+  }
+
+  async listOwnerCommunities(ownerId: string): Promise<CommunityView[]> {
+    const rows = await this.db
+      .select()
+      .from(communities)
+      .where(eq(communities.ownerId, ownerId))
+      .orderBy(desc(communities.createdAt));
+
+    return rows.map((c) => this.toCommunityView(c));
+  }
+
+  async createActivationCode(params: {
+    ownerId: string;
+    platform: 'telegram' | 'discord' | 'slack' | 'whatsapp' | 'x';
+  }) {
+    const code = randomBytes(3).toString('hex').toUpperCase();
+    const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
+    await this.db.insert(communityActivations).values({
+      code,
+      ownerId: params.ownerId,
+      platform: params.platform,
+      expiresAt,
+    });
+    return { code, expiresAt: expiresAt.toISOString() };
+  }
+
+  async activateCommunity(params: { actor: ActorContext; code: string }) {
+    const normalized = params.code.trim().toUpperCase();
+    const [act] = await this.db
+      .select()
+      .from(communityActivations)
+      .where(eq(communityActivations.code, normalized))
+      .limit(1);
+
+    if (!act || act.usedAt || act.expiresAt.getTime() < Date.now()) {
+      throw new ProtocolError(400, 'Invalid or expired activation code');
+    }
+    if (
+      !params.actor.platformCommunityId ||
+      params.actor.platformCommunityId.startsWith('dm:')
+    ) {
+      throw new ProtocolError(
+        400,
+        'Run /activate inside your Telegram group or Discord server (not DM)',
+      );
+    }
+
+    const user = await this.ensureUser(params.actor);
+    const community = await this.ensureCommunity(params.actor, user.id);
+    if (!community) throw new ProtocolError(400, 'Community not found');
+
+    await this.db
+      .update(communities)
+      .set({ ownerId: act.ownerId, isActive: true })
+      .where(eq(communities.id, community.id));
+
+    await this.db
+      .update(communityActivations)
+      .set({ usedAt: new Date(), usedCommunityId: community.id })
+      .where(eq(communityActivations.code, normalized));
+
+    return {
+      activated: true,
+      communityId: community.id,
+      communityName: community.name,
+    };
+  }
+
+  async setCommunityActive(params: {
+    ownerId: string;
+    communityId: string;
+    isActive: boolean;
+  }): Promise<CommunityView> {
+    const [existing] = await this.db
+      .select()
+      .from(communities)
+      .where(
+        and(
+          eq(communities.id, params.communityId),
+          eq(communities.ownerId, params.ownerId),
+        ),
+      )
+      .limit(1);
+
+    if (!existing) {
+      throw new ProtocolError(404, 'Community not found for this owner');
+    }
+    this.assertCommunityAllowed(existing);
+
+    const [updated] = await this.db
+      .update(communities)
+      .set({
+        isActive: params.isActive,
+        status: params.isActive ? 'active' : 'paused',
+      })
+      .where(eq(communities.id, existing.id))
+      .returning();
+
+    return this.toCommunityView(updated);
+  }
+
+  async updateCommunitySettings(params: {
+    ownerId: string;
+    communityId: string;
+    proposalMinVotes: number;
+    challengeWindowHours: number;
+    disputeBondUsdc: number;
+  }): Promise<CommunityView> {
+    const [updated] = await this.db
+      .update(communities)
+      .set({
+        proposalMinVotes: params.proposalMinVotes,
+        challengeWindowHours: params.challengeWindowHours,
+        disputeBondUsdc: params.disputeBondUsdc,
+      })
+      .where(
+        and(
+          eq(communities.id, params.communityId),
+          eq(communities.ownerId, params.ownerId),
+        ),
+      )
+      .returning();
+
+    if (!updated) {
+      throw new ProtocolError(404, 'Community not found for this owner');
+    }
+
+    return {
+      id: updated.id,
+      platform: updated.platform,
+      platformCommunityId: updated.platformCommunityId,
+      name: updated.name,
+      ownerId: updated.ownerId,
+      isActive: updated.isActive,
+      proposalMinVotes: updated.proposalMinVotes,
+      challengeWindowHours: updated.challengeWindowHours,
+      disputeBondUsdc: updated.disputeBondUsdc,
+    };
+  }
+}

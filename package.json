@@ -1,0 +1,28 @@
+{
+  "name": "social-prediction",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Multi-Social Prediction Market Protocol on Solana",
+  "scripts": {
+    "build": "pnpm -r build",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "dev:api": "pnpm --filter @social-prediction/api dev",
+    "dev:web": "pnpm --filter @social-prediction/web dev",
+    "dev:telegram": "pnpm --filter @social-prediction/bot-telegram dev",
+    "dev:discord": "pnpm --filter @social-prediction/bot-discord dev",
+    "db:push": "pnpm --filter @social-prediction/db db:push",
+    "db:generate": "pnpm --filter @social-prediction/db db:generate",
+    "db:seed": "pnpm --filter @social-prediction/db db:seed"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.5"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "pnpm": ">=9.0.0"
+  }
+}

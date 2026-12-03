@@ -1,0 +1,529 @@
+import { resolve } from 'node:path';
+import {
+  type ActorContext,
+  type MarketCategory,
+  ProtocolApiClient,
+  ProtocolApiError,
+} from '@social-prediction/core';
+import {
+  type ButtonInteraction,
+  type ChatInputCommandInteraction,
+  Client,
+  Events,
+  GatewayIntentBits,
+  PermissionsBitField,
+  REST,
+  Routes,
+} from 'discord.js';
+import dotenv from 'dotenv';
+import { slashCommands } from './commands.js';
+import {
+  buildBattleButtons,
+  buildBattleEmbed,
+  buildMarketButtons,
+  buildMarketEmbed,
+  buildProposalButtons,
+  buildProposalEmbed,
+} from './embeds.js';
+
+dotenv.config({ path: resolve(process.cwd(), '../../.env') });
+dotenv.config();
+
+const token = process.env.DISCORD_BOT_TOKEN;
+const clientId = process.env.DISCORD_CLIENT_ID;
+const devGuildId = process.env.DISCORD_DEV_GUILD_ID;
+
+if (!token || !clientId) {
+  console.error(
+    '[bot-discord] DISCORD_BOT_TOKEN and DISCORD_CLIENT_ID are required in .env',
+  );
+  process.exit(1);
+}
+
+const api = new ProtocolApiClient(
+  process.env.API_BASE_URL || 'http://localhost:3001',
+  process.env.API_INTERNAL_KEY || 'dev-internal-adapter-key-change-me',
+);
+
+function extractActor(
+  interaction: ChatInputCommandInteraction | ButtonInteraction,
+): ActorContext {
+  const isAdmin = Boolean(
+    interaction.memberPermissions?.has(PermissionsBitField.Flags.ManageGuild) ||
+      interaction.memberPermissions?.has(
+        PermissionsBitField.Flags.Administrator,
+      ),
+  );
+
+  return {
+    platform: 'discord',
+    platformUserId: interaction.user.id,
+    handle: interaction.user.username,
+    displayName: interaction.user.displayName || interaction.user.username,
+    platformCommunityId: interaction.guildId ?? undefined,
+    communityName: interaction.guild?.name ?? undefined,
+    isCommunityAdmin: isAdmin,
+  };
+}
+
+async function registerCommands() {
+  const rest = new REST({ version: '10' }).setToken(token!);
+  if (devGuildId) {
+    await rest.put(Routes.applicationGuildCommands(clientId!, devGuildId), {
+      body: slashCommands,
+    });
+    console.log(`[bot-discord] Registered guild slash commands (${devGuildId})`);
+  } else {
+    await rest.put(Routes.applicationCommands(clientId!), {
+      body: slashCommands,
+    });
+    console.log('[bot-discord] Registered global slash commands');
+  }
+}
+
+const client = new Client({
+  intents: [GatewayIntentBits.Guilds],
+});
+
+client.once(Events.ClientReady, async (c) => {
+  console.log(
+    `[bot-discord] Logged in as ${c.user.tag} (Curated Jupiter + 10-Vote Proposals)`,
+  );
+  await registerCommands();
+});
+
+client.on(Events.InteractionCreate, async (interaction) => {
+  try {
+    if (interaction.isChatInputCommand()) {
+      await handleSlashCommand(interaction);
+      return;
+    }
+    if (interaction.isButton()) {
+      await handleButton(interaction);
+      return;
+    }
+  } catch (err) {
+    const msg =
+      err instanceof ProtocolApiError
+        ? err.message
+        : err instanceof Error
+          ? err.message
+          : 'Unexpected error';
+
+    if (interaction.isRepliable()) {
+      if (interaction.replied || interaction.deferred) {
+        await interaction.followUp({ content: `⚠️ ${msg}`, ephemeral: true });
+      } else {
+        await interaction.reply({ content: `⚠️ ${msg}`, ephemeral: true });
+      }
+    }
+  }
+});
+
+async function handleSlashCommand(interaction: ChatInputCommandInteraction) {
+  const actor = extractActor(interaction);
+
+  switch (interaction.commandName) {
+    case 'profile': {
+      const p = await api.getProfile(actor);
+      const linked = p.linkedAccounts
+        .map((a) => `${a.platform.toUpperCase()}: @${a.handle}`)
+        .join(', ');
+      await interaction.reply({
+        ephemeral: true,
+        content: [
+          `👤 **${p.displayName}**`,
+          `💵 Balance: **$${p.balanceUsdc.toLocaleString()} USDC**`,
+          `📊 Trades: **${p.totalTrades}** · Wins: **${p.winCount}** (${p.accuracyPercent}%)`,
+          `🔑 Managed Wallet: \`${p.managedPubkey}\``,
+          p.externalPubkey ? `🦊 Linked Wallet: \`${p.externalPubkey}\`` : '',
+          `🔗 Linked Socials: ${linked}`,
+        ]
+          .filter(Boolean)
+          .join('\n'),
+      });
+      return;
+    }
+
+    case 'faucet': {
+      const res = await api.claimFaucet(actor);
+      await interaction.reply({
+        ephemeral: true,
+        content: `💧 Credited **$${res.creditedUsdc.toLocaleString()} Test USDC**! New balance: **$${res.newBalanceUsdc.toLocaleString()}**`,
+      });
+      return;
+    }
+
+    case 'markets': {
+      const list = await api.listMarkets(actor, { filter: 'curated', limit: 6 });
+      if (list.length === 0) {
+        await interaction.reply(
+          '📭 No curated or community markets yet! Run `/discover` or `/search` to curate Jupiter markets, or `/propose` to propose a 10-vote community market.',
+        );
+        return;
+      }
+
+      const first = list[0];
+      await interaction.reply({
+        embeds: [buildMarketEmbed(first)],
+        components: buildMarketButtons(first),
+      });
+
+      for (const market of list.slice(1)) {
+        await interaction.followUp({
+          embeds: [buildMarketEmbed(market)],
+          components: buildMarketButtons(market),
+        });
+      }
+      return;
+    }
+
+    case 'discover': {
+      const category =
+        (interaction.options.getString('category') as MarketCategory | null) ??
+        undefined;
+      const list = await api.listMarkets(actor, {
+        category,
+        filter: 'trending',
+        limit: 4,
+      });
+      if (list.length === 0) {
+        await interaction.reply('No live Jupiter markets found right now.');
+        return;
+      }
+
+      const showCurate = Boolean(actor.isCommunityAdmin);
+      const first = list[0];
+      await interaction.reply({
+        embeds: [buildMarketEmbed(first)],
+        components: buildMarketButtons(first, { showCurate }),
+      });
+
+      for (const market of list.slice(1)) {
+        await interaction.followUp({
+          embeds: [buildMarketEmbed(market)],
+          components: buildMarketButtons(market, { showCurate }),
+        });
+      }
+      return;
+    }
+
+    case 'search': {
+      const query = interaction.options.getString('query', true);
+      const list = await api.listMarkets(actor, { query, limit: 4 });
+      if (list.length === 0) {
+        await interaction.reply(`No Jupiter markets matching "${query}".`);
+        return;
+      }
+
+      const showCurate = Boolean(actor.isCommunityAdmin);
+      const first = list[0];
+      await interaction.reply({
+        embeds: [buildMarketEmbed(first)],
+        components: buildMarketButtons(first, { showCurate }),
+      });
+
+      for (const market of list.slice(1)) {
+        await interaction.followUp({
+          embeds: [buildMarketEmbed(market)],
+          components: buildMarketButtons(market, { showCurate }),
+        });
+      }
+      return;
+    }
+
+    case 'curate': {
+      const id = interaction.options.getString('id', true);
+      const market = await api.curateMarket(actor, id);
+      await interaction.reply({
+        content: '⭐ Curated into this server’s featured feed!',
+        embeds: [buildMarketEmbed(market)],
+        components: buildMarketButtons(market),
+      });
+      return;
+    }
+
+    case 'propose': {
+      const question = interaction.options.getString('question', true);
+      const res = await api.proposeMarket({ actor, question });
+      if (res.graduated && res.market) {
+        await interaction.reply({
+          content: '🚀 **Proposal Approved! Market is now LIVE:**',
+          embeds: [buildMarketEmbed(res.market)],
+          components: buildMarketButtons(res.market),
+        });
+      } else {
+        await interaction.reply({
+          embeds: [buildProposalEmbed(res.proposal)],
+          components: buildProposalButtons(res.proposal),
+        });
+      }
+      return;
+    }
+
+    case 'proposals': {
+      const list = await api.listProposals(actor);
+      if (list.length === 0) {
+        await interaction.reply(
+          'No pending proposals in this server. Start one with `/propose`!',
+        );
+        return;
+      }
+      const first = list[0];
+      await interaction.reply({
+        embeds: [buildProposalEmbed(first)],
+        components: buildProposalButtons(first),
+      });
+      for (const prop of list.slice(1, 4)) {
+        await interaction.followUp({
+          embeds: [buildProposalEmbed(prop)],
+          components: buildProposalButtons(prop),
+        });
+      }
+      return;
+    }
+
+    case 'resolve': {
+      const id = interaction.options.getString('id', true);
+      const outcome = interaction.options.getString('outcome', true) as
+        | 'yes'
+        | 'no';
+      const market = await api.resolveMarket(actor, id, outcome);
+      await interaction.reply({
+        embeds: [buildMarketEmbed(market)],
+        components: buildMarketButtons(market),
+      });
+      return;
+    }
+
+    case 'dispute': {
+      const id = interaction.options.getString('id', true);
+      const reason = interaction.options.getString('reason', true);
+      const market = await api.disputeMarket(actor, id, reason);
+      await interaction.reply({
+        embeds: [buildMarketEmbed(market)],
+        components: buildMarketButtons(market),
+      });
+      return;
+    }
+
+    case 'finalize': {
+      const id = interaction.options.getString('id', true);
+      const market = await api.finalizeMarket(actor, id);
+      await interaction.reply({
+        embeds: [buildMarketEmbed(market)],
+        components: buildMarketButtons(market),
+      });
+      return;
+    }
+
+    case 'rule': {
+      const id = interaction.options.getString('id', true);
+      const ruling = interaction.options.getString('ruling', true) as
+        | 'yes'
+        | 'no'
+        | 'cancel';
+      const market = await api.ruleDispute(actor, id, ruling);
+      await interaction.reply({
+        embeds: [buildMarketEmbed(market)],
+        components: buildMarketButtons(market),
+      });
+      return;
+    }
+
+    case 'portfolio': {
+      const { profile, positions } = await api.getPortfolio(actor);
+      if (positions.length === 0) {
+        await interaction.reply({
+          ephemeral: true,
+          content: `💼 Balance: **$${profile.balanceUsdc.toLocaleString()} USDC**\nNo open positions yet. Run \`/markets\` to trade!`,
+        });
+        return;
+      }
+
+      const lines = positions.map((p) => {
+        const badge = p.side === 'yes' ? '✅ YES' : '❌ NO';
+        const claimTag =
+          p.claimablePayout > 0 ? ` · 💸 Claimable: $${p.claimablePayout}` : '';
+        return `• \`#${p.marketShortId}\` ${badge} — ${p.shares} shares ($${p.estimatedValue} est.)${claimTag}`;
+      });
+      await interaction.reply({
+        ephemeral: true,
+        content: [
+          `💼 **Portfolio** — Balance: **$${profile.balanceUsdc.toLocaleString()} USDC**`,
+          '',
+          ...lines,
+        ].join('\n'),
+      });
+      return;
+    }
+
+    case 'leaderboard': {
+      const scope =
+        (interaction.options.getString('scope') as
+          | 'community'
+          | 'global'
+          | null) ?? (actor.platformCommunityId ? 'community' : 'global');
+      const { entries } = await api.getLeaderboard(actor, scope);
+      if (entries.length === 0) {
+        await interaction.reply('No trades recorded yet on this leaderboard.');
+        return;
+      }
+      const lines = entries.map(
+        (e) =>
+          `${e.rank}. **${e.displayName}** — ${e.accuracyPercent}% accuracy · $${e.totalVolume.toLocaleString()} vol (${e.totalTrades} trades)`,
+      );
+      await interaction.reply(
+        `🏆 **${scope === 'global' ? 'Global' : 'Community'} Leaderboard**\n\n${lines.join('\n')}`,
+      );
+      return;
+    }
+
+    case 'link': {
+      const code = interaction.options.getString('code') ?? undefined;
+      const res = await api.linkAccount(actor, code);
+      if (!res.linked) {
+        await interaction.reply({
+          ephemeral: true,
+          content: `🔗 Your one-time link code: \`${res.code}\`\nRun \`/link ${res.code}\` in Telegram within 15 minutes to unify your profile & wallet.`,
+        });
+      } else {
+        await interaction.reply({
+          ephemeral: true,
+          content: `✅ Accounts linked! Your unified wallet \`${res.profile.managedPubkey}\` now connects ${res.profile.linkedAccounts.length} social accounts.`,
+        });
+      }
+      return;
+    }
+
+    case 'battle': {
+      const battles = await api.listBattles();
+      if (battles.length === 0) {
+        await interaction.reply('No active Cross-Community Battles yet.');
+        return;
+      }
+      const first = battles[0];
+      await interaction.reply({
+        embeds: [buildBattleEmbed(first)],
+        components: buildBattleButtons(first),
+      });
+      return;
+    }
+  }
+}
+
+async function handleButton(interaction: ButtonInteraction) {
+  const actor = extractActor(interaction);
+  const data = interaction.customId;
+
+  if (data.startsWith('curate:')) {
+    const shortId = data.slice('curate:'.length);
+    const curated = await api.curateMarket(actor, shortId);
+    await interaction.update({
+      embeds: [buildMarketEmbed(curated)],
+      components: buildMarketButtons(curated),
+    });
+    await interaction.followUp({
+      ephemeral: true,
+      content: `⭐ Curated \`#${shortId}\` into \`/markets\`!`,
+    });
+    return;
+  }
+
+  if (data.startsWith('approve:')) {
+    const shortId = data.slice('approve:'.length);
+    const res = await api.approveProposal(actor, shortId);
+
+    if (res.graduated && res.market) {
+      await interaction.update({
+        content: `🚀 **Quorum Reached (${res.proposal.approvalCount}/${res.proposal.requiredVotes})! Market is now LIVE:**`,
+        embeds: [buildMarketEmbed(res.market)],
+        components: buildMarketButtons(res.market),
+      });
+    } else {
+      await interaction.update({
+        embeds: [buildProposalEmbed(res.proposal)],
+        components: buildProposalButtons(res.proposal),
+      });
+    }
+    return;
+  }
+
+  if (data.startsWith('trade:')) {
+    const [, shortId, side, amountStr] = data.split(':');
+    const result = await api.trade(
+      actor,
+      shortId,
+      side as 'yes' | 'no',
+      Number(amountStr),
+    );
+    if (result.market.source === 'community') {
+      await interaction.update({
+        embeds: [buildMarketEmbed(result.market)],
+        components: buildMarketButtons(result.market),
+      });
+      await interaction.followUp({
+        ephemeral: true,
+        content: `✅ Bought **${result.sharesOut.toFixed(1)} ${side.toUpperCase()}** shares on \`#${shortId}\` for $${result.amountUsdc} (New balance: $${result.newBalanceUsdc})`,
+      });
+    } else {
+      const txNote = result.explorerUrl ? ` · [Solscan Tx](${result.explorerUrl})` : '';
+      await interaction.reply({
+        ephemeral: true,
+        content: `✅ Bought **${result.sharesOut.toFixed(1)} ${side.toUpperCase()}** shares on Jupiter \`#${shortId}\` for $${result.amountUsdc} (New balance: $${result.newBalanceUsdc})${txNote}`,
+      });
+    }
+    return;
+  }
+
+  if (data.startsWith('refresh:')) {
+    const shortId = data.slice('refresh:'.length);
+    const market = await api.getMarket(shortId);
+    await interaction.update({
+      embeds: [buildMarketEmbed(market)],
+      components: buildMarketButtons(market),
+    });
+    return;
+  }
+
+  if (data.startsWith('dispute_hint:')) {
+    const shortId = data.slice('dispute_hint:'.length);
+    await interaction.reply({
+      ephemeral: true,
+      content: `To file a dispute, run \`/dispute id:${shortId} reason:<your reason>\``,
+    });
+    return;
+  }
+
+  if (data.startsWith('finalize:')) {
+    const shortId = data.slice('finalize:'.length);
+    const market = await api.finalizeMarket(actor, shortId);
+    await interaction.update({
+      embeds: [buildMarketEmbed(market)],
+      components: buildMarketButtons(market),
+    });
+    return;
+  }
+
+  if (data.startsWith('claim:')) {
+    const shortId = data.slice('claim:'.length);
+    const res = await api.claimWinnings(actor, shortId);
+    await interaction.reply({
+      ephemeral: true,
+      content: `💸 Claimed **$${res.payoutUsdc} Test USDC**! New balance: **$${res.newBalanceUsdc}**`,
+    });
+    return;
+  }
+
+  if (data.startsWith('battle_join:')) {
+    const battleId = data.slice('battle_join:'.length);
+    const updated = await api.joinBattle(actor, battleId);
+    await interaction.update({
+      embeds: [buildBattleEmbed(updated)],
+      components: buildBattleButtons(updated),
+    });
+    return;
+  }
+}
+
+client.login(token);

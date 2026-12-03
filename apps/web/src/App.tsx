@@ -1,0 +1,2289 @@
+import type {
+  ActorContext,
+  BattleView,
+  CommunityStatus,
+  CommunityView,
+  DashboardOwnerView,
+  LeaderboardEntry,
+  MarketCategory,
+  MarketProposalView,
+  MarketSummary,
+} from '@social-prediction/core';
+import {
+  AlertCircle,
+  Ban,
+  BarChart3,
+  Bookmark,
+  CheckCircle2,
+  Compass,
+  Copy,
+  ExternalLink,
+  Gavel,
+  Layers,
+  LogOut,
+  Megaphone,
+  PauseCircle,
+  Plus,
+  Power,
+  RefreshCw,
+  Search,
+  Send,
+  Settings,
+  Shield,
+  ShieldCheck,
+  Swords,
+  ThumbsUp,
+  Trash2,
+  Trophy,
+  Users,
+  Vote,
+  Award,
+  X,
+} from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  type OnchainStatus,
+  dashboardApi,
+  getStoredToken,
+  setStoredToken,
+} from './api.ts';
+
+type Tab =
+  | 'groups'
+  | 'curate'
+  | 'feed'
+  | 'disputes'
+  | 'battles'
+  | 'settings'
+  | 'admin'
+  | 'admin-communities';
+
+const CATEGORIES: Array<{ label: string; value?: MarketCategory }> = [
+  { label: 'Trending', value: undefined },
+  { label: 'Crypto', value: 'crypto' },
+  { label: 'Sports', value: 'sports' },
+  { label: 'Politics', value: 'politics' },
+  { label: 'Economics', value: 'economics' },
+  { label: 'Tech', value: 'tech' },
+];
+
+function formatResolutionDate(iso?: string | null): string {
+  if (!iso) return 'TBA';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return 'TBA';
+  return (
+    d.toLocaleString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+      timeZone: 'UTC',
+    }) + ' UTC'
+  );
+}
+
+export function App() {
+  const [owner, setOwner] = useState<DashboardOwnerView | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
+  const [tgLogin, setTgLogin] = useState<{
+    code: string;
+    botUsername: string;
+    deepLinkUrl: string;
+  } | null>(null);
+
+  const [tab, setTab] = useState<Tab>('groups');
+  const [communities, setCommunities] = useState<CommunityView[]>([]);
+  const [selectedCommunityId, setSelectedCommunityId] = useState<string>('');
+  const [activationCode, setActivationCode] = useState<string | null>(null);
+  const [toast, setToast] = useState<{
+    msg: string;
+    isError?: boolean;
+    explorerUrl?: string | null;
+  } | null>(null);
+  const [onchainStatus, setOnchainStatus] = useState<OnchainStatus | null>(null);
+
+  const [category, setCategory] = useState<MarketCategory | undefined>('crypto');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [jupiterMarkets, setJupiterMarkets] = useState<MarketSummary[]>([]);
+  const [loading, setLoading] = useState(false);
+
+  const [feedMarkets, setFeedMarkets] = useState<MarketSummary[]>([]);
+  const [proposals, setProposals] = useState<MarketProposalView[]>([]);
+  const [newQuestion, setNewQuestion] = useState('');
+  const [newResolutionDate, setNewResolutionDate] = useState('');
+
+  const [battles, setBattles] = useState<BattleView[]>([]);
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
+
+  // Platform Admin state
+  const [allCommunities, setAllCommunities] = useState<CommunityView[]>([]);
+  const [adminCommFilter, setAdminCommFilter] = useState<'all' | 'telegram' | 'discord'>('all');
+  const [adminCommSearch, setAdminCommSearch] = useState('');
+  const [moderationModal, setModerationModal] = useState<{
+    community: CommunityView;
+    status: 'suspended' | 'banned';
+    reason: string;
+  } | null>(null);
+  const [battleTitle, setBattleTitle] = useState('');
+  const [battleDesc, setBattleDesc] = useState('');
+  const [battlePrize, setBattlePrize] = useState('500');
+  const [battleDays, setBattleDays] = useState('7');
+  const [battleCommunityIds, setBattleCommunityIds] = useState<string[]>([]);
+  const [addCommByBattle, setAddCommByBattle] = useState<Record<string, string>>(
+    {},
+  );
+  const [winnerByBattle, setWinnerByBattle] = useState<Record<string, string>>(
+    {},
+  );
+
+  // Per-community settings form state
+  const [cfgMinVotes, setCfgMinVotes] = useState('10');
+  const [cfgChallengeHours, setCfgChallengeHours] = useState('6');
+  const [cfgDisputeBond, setCfgDisputeBond] = useState('25');
+
+  const showToast = useCallback(
+    (msg: string, isError = false, explorerUrl?: string | null) => {
+      setToast({ msg, isError, explorerUrl });
+      setTimeout(() => setToast(null), 5000);
+    },
+    [],
+  );
+
+  const refreshSession = useCallback(async () => {
+    if (!getStoredToken()) {
+      setAuthChecked(true);
+      return;
+    }
+    try {
+      const data = await dashboardApi.me();
+      setOwner(data.owner);
+      setCommunities(data.communities);
+      if (data.communities.length > 0) {
+        setSelectedCommunityId((prev) => prev || data.communities[0].id);
+        setTab((prev) => (prev === 'groups' ? 'curate' : prev));
+      }
+    } catch {
+      setStoredToken(null);
+      setOwner(null);
+    } finally {
+      setAuthChecked(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshSession();
+    dashboardApi
+      .getOnchainStatus()
+      .then(setOnchainStatus)
+      .catch(() => {});
+  }, [refreshSession]);
+
+  useEffect(() => {
+    if (!tgLogin || owner) return;
+    const interval = setInterval(async () => {
+      try {
+        const res = await dashboardApi.checkTelegramLogin(tgLogin.code);
+        if (res.status === 'confirmed') {
+          clearInterval(interval);
+          setStoredToken(res.token);
+          setOwner(res.owner);
+          setTgLogin(null);
+          const list = await dashboardApi.listOwnerCommunities();
+          setCommunities(list);
+          if (list.length > 0) {
+            setSelectedCommunityId(list[0].id);
+            setTab('curate');
+          } else {
+            setTab('groups');
+          }
+          showToast(`Signed in with Telegram as ${res.owner.displayName}`);
+        } else if (res.status === 'expired') {
+          clearInterval(interval);
+          setTgLogin(null);
+          showToast('Telegram login expired. Please try again.', true);
+        }
+      } catch {
+        // ignore transient poll errors
+      }
+    }, 2000);
+    return () => clearInterval(interval);
+  }, [tgLogin, owner, showToast]);
+
+  const handleStartTelegramLogin = async () => {
+    try {
+      const res = await dashboardApi.startTelegramLogin();
+      setTgLogin({
+        code: res.code,
+        botUsername: res.botUsername,
+        deepLinkUrl: res.deepLinkUrl,
+      });
+      window.open(res.deepLinkUrl, '_blank', 'noopener,noreferrer');
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Failed to start Telegram login',
+        true,
+      );
+    }
+  };
+
+  const selectedCommunity = useMemo(
+    () => communities.find((c) => c.id === selectedCommunityId) || communities[0],
+    [communities, selectedCommunityId],
+  );
+
+  useEffect(() => {
+    if (!selectedCommunity) return;
+    setCfgMinVotes(String(selectedCommunity.proposalMinVotes ?? 10));
+    setCfgChallengeHours(String(selectedCommunity.challengeWindowHours ?? 6));
+    setCfgDisputeBond(String(selectedCommunity.disputeBondUsdc ?? 25));
+  }, [selectedCommunity]);
+
+  const adminActor: ActorContext | null = useMemo(() => {
+    if (!owner || !selectedCommunity) return null;
+    return {
+      platform: selectedCommunity.platform,
+      platformUserId: `owner:${owner.id}`,
+      handle: owner.email.split('@')[0],
+      displayName: owner.displayName,
+      platformCommunityId: selectedCommunity.platformCommunityId,
+      communityName: selectedCommunity.name,
+      isCommunityAdmin: true,
+    };
+  }, [owner, selectedCommunity]);
+
+  const loadTabData = useCallback(async () => {
+    if (!owner) return;
+    if (tab === 'groups') {
+      try {
+        const list = await dashboardApi.listOwnerCommunities();
+        setCommunities(list);
+        if (list.length > 0 && !selectedCommunityId) {
+          setSelectedCommunityId(list[0].id);
+        }
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : 'Failed to load communities',
+          true,
+        );
+      }
+      return;
+    }
+
+    if (tab === 'admin' || tab === 'admin-communities') {
+      setLoading(true);
+      try {
+        const [allComms, bList] = await Promise.all([
+          dashboardApi.listAllCommunities(),
+          dashboardApi.listBattles(),
+        ]);
+        setAllCommunities(allComms);
+        setBattles(bList);
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : 'Failed to load admin data',
+          true,
+        );
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
+    if (!adminActor) return;
+    setLoading(true);
+    try {
+      if (tab === 'curate') {
+        const list = await dashboardApi.listMarkets(adminActor, {
+          category: searchQuery.trim() ? undefined : category,
+          filter: 'trending',
+          query: searchQuery.trim() || undefined,
+          limit: 12,
+        });
+        setJupiterMarkets(list);
+      } else if (tab === 'feed' || tab === 'disputes') {
+        const [feed, props] = await Promise.all([
+          dashboardApi.listMarkets(adminActor, { filter: 'curated', limit: 20 }),
+          dashboardApi.listProposals(adminActor),
+        ]);
+        setFeedMarkets(feed);
+        setProposals(props);
+      } else if (tab === 'battles') {
+        const [bList, lb] = await Promise.all([
+          dashboardApi.listBattles(),
+          dashboardApi.getLeaderboard(adminActor, 'community'),
+        ]);
+        setBattles(bList);
+        setLeaderboard(lb.entries);
+      }
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Failed to load data',
+        true,
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [
+    owner,
+    tab,
+    adminActor,
+    category,
+    searchQuery,
+    selectedCommunityId,
+    showToast,
+  ]);
+
+  useEffect(() => {
+    loadTabData();
+  }, [loadTabData]);
+
+  const handleLogout = () => {
+    setStoredToken(null);
+    setOwner(null);
+    setCommunities([]);
+    setSelectedCommunityId('');
+    setActivationCode(null);
+  };
+
+  const handleGenerateCode = async () => {
+    try {
+      const res = await dashboardApi.createActivationCode('telegram');
+      setActivationCode(res.code);
+      showToast(`Activation code ${res.code} generated (valid 30 min)`);
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Failed to generate code',
+        true,
+      );
+    }
+  };
+
+  const handleToggleActive = async (c: CommunityView) => {
+    try {
+      const updated = await dashboardApi.toggleCommunityActive(
+        c.id,
+        !(c.isActive ?? true),
+      );
+      setCommunities((prev) =>
+        prev.map((item) => (item.id === c.id ? updated : item)),
+      );
+      showToast(
+        `${updated.name} is now ${updated.isActive ? 'Active' : 'Paused'}`,
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Update failed', true);
+    }
+  };
+
+  const handleSaveSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedCommunity) return;
+    try {
+      const updated = await dashboardApi.updateCommunitySettings(
+        selectedCommunity.id,
+        {
+          proposalMinVotes: Math.max(1, Math.round(Number(cfgMinVotes) || 10)),
+          challengeWindowHours: Math.max(0, Number(cfgChallengeHours) || 0),
+          disputeBondUsdc: Math.max(0, Number(cfgDisputeBond) || 0),
+        },
+      );
+      setCommunities((prev) =>
+        prev.map((item) => (item.id === updated.id ? updated : item)),
+      );
+      showToast(`Saved governance settings for ${updated.name}`);
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Failed to save settings',
+        true,
+      );
+    }
+  };
+
+  const handleCurate = async (market: MarketSummary) => {
+    if (!adminActor) return;
+    try {
+      await dashboardApi.curateMarket(adminActor, market.id);
+      showToast(`Added #${market.shortId} to ${adminActor.communityName}`);
+      setJupiterMarkets((prev) =>
+        prev.map((m) => (m.id === market.id ? { ...m, curated: true } : m)),
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to curate', true);
+    }
+  };
+
+  const handleUncurate = async (market: MarketSummary) => {
+    if (!adminActor) return;
+    try {
+      await dashboardApi.uncurateMarket(adminActor, market.id);
+      showToast(`Removed #${market.shortId} from ${adminActor.communityName}`);
+      setJupiterMarkets((prev) =>
+        prev.map((m) => (m.id === market.id ? { ...m, curated: false } : m)),
+      );
+      setFeedMarkets((prev) => prev.filter((m) => m.id !== market.id));
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to remove', true);
+    }
+  };
+
+  const handleBroadcastResult = async (market: MarketSummary) => {
+    try {
+      const res = await dashboardApi.broadcastMarketResult(market.id);
+      showToast(
+        `Broadcasted result to ${res.sent} of ${res.targetCount} connected group(s)`,
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Broadcast failed', true);
+    }
+  };
+
+  const handlePropose = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!adminActor) return;
+    if (newQuestion.trim().length < 10) {
+      showToast('Question must be at least 10 characters', true);
+      return;
+    }
+    try {
+      let closesInHours: number | undefined;
+      if (newResolutionDate) {
+        const diffMs = new Date(newResolutionDate).getTime() - Date.now();
+        if (diffMs <= 60 * 60 * 1000) {
+          showToast(
+            'Resolution date must be at least 1 hour in the future',
+            true,
+          );
+          return;
+        }
+        closesInHours = Math.min(720, Math.max(1, Math.round(diffMs / 3_600_000)));
+      }
+      const res = await dashboardApi.proposeMarket(
+        adminActor,
+        newQuestion.trim(),
+        closesInHours,
+      );
+      setNewQuestion('');
+      setNewResolutionDate('');
+      if (res.graduated) {
+        showToast(
+          'Proposal graduated into an on-chain community market',
+          false,
+          res.market?.explorerUrl,
+        );
+      } else {
+        showToast(
+          `Proposal #${res.proposal.shortId} created (${res.proposal.approvalCount}/${res.proposal.requiredVotes} approvals)`,
+        );
+      }
+      await loadTabData();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to propose', true);
+    }
+  };
+
+  const handleApproveProposal = async (shortId: string) => {
+    if (!adminActor) return;
+    try {
+      const res = await dashboardApi.approveProposal(adminActor, shortId);
+      if (res.graduated) {
+        showToast(
+          'Quorum reached. Market is now live on Solana.',
+          false,
+          res.market?.explorerUrl,
+        );
+      } else {
+        showToast(
+          `Approval recorded (${res.proposal.approvalCount}/${res.proposal.requiredVotes})`,
+        );
+      }
+      await loadTabData();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Approval failed', true);
+    }
+  };
+
+  const handleResolve = async (shortId: string, outcome: 'yes' | 'no') => {
+    if (!adminActor) return;
+    try {
+      const updated = await dashboardApi.resolveMarket(
+        adminActor,
+        shortId,
+        outcome,
+      );
+      showToast(
+        `Proposed ${outcome.toUpperCase()} for #${shortId}`,
+        false,
+        updated.explorerUrl,
+      );
+      await loadTabData();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Resolution failed', true);
+    }
+  };
+
+  const handleFinalize = async (shortId: string) => {
+    if (!adminActor) return;
+    try {
+      const updated = await dashboardApi.finalizeMarket(adminActor, shortId);
+      await dashboardApi.broadcastMarketResult(shortId).catch(() => null);
+      showToast(
+        `Finalized #${shortId} on-chain and notified group`,
+        false,
+        updated.explorerUrl,
+      );
+      await loadTabData();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Finalization failed', true);
+    }
+  };
+
+  const handleRule = async (
+    shortId: string,
+    ruling: 'yes' | 'no' | 'cancel',
+  ) => {
+    if (!adminActor) return;
+    try {
+      const updated = await dashboardApi.ruleDispute(
+        adminActor,
+        shortId,
+        ruling,
+      );
+      await dashboardApi.broadcastMarketResult(shortId).catch(() => null);
+      showToast(
+        `Ruling applied (${ruling.toUpperCase()}) on #${shortId}`,
+        false,
+        updated.explorerUrl,
+      );
+      await loadTabData();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Ruling failed', true);
+    }
+  };
+
+  const handleJoinBattle = async (battleId: string) => {
+    if (!adminActor) return;
+    try {
+      await dashboardApi.joinBattle(adminActor, battleId);
+      showToast(`${adminActor.communityName} joined the battle`);
+      await loadTabData();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to join battle', true);
+    }
+  };
+
+  const handleAdminCreateBattle = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (battleTitle.trim().length < 4) {
+      showToast('Battle title must be at least 4 characters', true);
+      return;
+    }
+    try {
+      await dashboardApi.adminCreateBattle({
+        title: battleTitle.trim(),
+        description: battleDesc.trim() || undefined,
+        durationDays: Number(battleDays) || 7,
+        prizePoolUsdc: Number(battlePrize) || 0,
+        communityIds: battleCommunityIds,
+      });
+      setBattleTitle('');
+      setBattleDesc('');
+      setBattleCommunityIds([]);
+      showToast('Cross-community battle created');
+      await loadTabData();
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Failed to create battle',
+        true,
+      );
+    }
+  };
+
+  const handleAdminAddCommunity = async (battleId: string) => {
+    const cid = addCommByBattle[battleId];
+    if (!cid) return;
+    try {
+      await dashboardApi.adminAddCommunityToBattle(battleId, cid);
+      showToast('Community added to battle');
+      await loadTabData();
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Failed to add community',
+        true,
+      );
+    }
+  };
+
+  const handleAdminSettleBattle = async (battleId: string) => {
+    try {
+      const res = await dashboardApi.adminSettleBattle(
+        battleId,
+        winnerByBattle[battleId] || undefined,
+      );
+      showToast(
+        `Battle settled. Awarded $${res.battle.prizePoolUsdc} across ${res.rewardedTraders} trader(s) ($${res.perTraderUsdc} each), notified ${res.broadcastSent} group(s).`,
+      );
+      await loadTabData();
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Failed to settle battle',
+        true,
+      );
+    }
+  };
+
+  const executeModeration = async (
+    c: CommunityView,
+    status: CommunityStatus,
+    reason?: string,
+  ) => {
+    try {
+      const updated = await dashboardApi.adminModerateCommunity(
+        c.id,
+        status,
+        reason?.trim() || undefined,
+      );
+      setAllCommunities((prev) =>
+        prev.map((item) => (item.id === updated.id ? updated : item)),
+      );
+      setModerationModal(null);
+      showToast(`${updated.name} status updated to ${status.toUpperCase()}`);
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Moderation action failed',
+        true,
+      );
+    }
+  };
+
+  const handleAdminModerateCommunity = (
+    c: CommunityView,
+    status: CommunityStatus,
+  ) => {
+    if (status === 'suspended' || status === 'banned') {
+      setModerationModal({ community: c, status, reason: '' });
+      return;
+    }
+    void executeModeration(c, status);
+  };
+
+  if (!authChecked) {
+    return (
+      <div className="auth-shell">
+        <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>
+          Loading console...
+        </div>
+      </div>
+    );
+  }
+
+  if (!owner) {
+    return (
+      <div className="auth-shell">
+        <div className="auth-card">
+          <div className="brand">
+            <div className="brand-mark">
+              <BarChart3 size={16} />
+            </div>
+            <div>
+              <div className="brand-title">Social Prediction</div>
+              <div className="brand-sub">Community Owner Console</div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className="btn btn-primary"
+            style={{ width: '100%', padding: '9px 12px' }}
+            onClick={handleStartTelegramLogin}
+          >
+            <Send size={14} /> Continue with Telegram
+          </button>
+
+          {tgLogin && (
+            <div className="notice-box">
+              <div style={{ color: 'var(--text)', fontWeight: 600 }}>
+                Waiting for Telegram confirmation
+              </div>
+              <div>
+                Open{' '}
+                <a
+                  href={tgLogin.deepLinkUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  @{tgLogin.botUsername}
+                </a>{' '}
+                and press Start, or send:
+              </div>
+              <code className="code-box">/start login_{tgLogin.code}</code>
+            </div>
+          )}
+
+          <button
+            type="button"
+            className="btn"
+            style={{ width: '100%', padding: '9px 12px' }}
+            disabled
+          >
+            Continue with Discord (Coming Soon)
+          </button>
+
+          <div
+            style={{
+              fontSize: 12,
+              color: 'var(--text-muted)',
+              textAlign: 'center',
+            }}
+          >
+            Sign in with your social account to activate communities, curate
+            Jupiter markets, and manage prediction battles.
+          </div>
+        </div>
+
+        {toast && (
+          <div className={`toast ${toast.isError ? 'error' : ''}`}>
+            {toast.isError ? <AlertCircle size={15} /> : <CheckCircle2 size={15} />}
+            <span>{toast.msg}</span>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const communityMarkets = feedMarkets.filter((m) => m.source === 'community');
+
+  return (
+    <div className="layout">
+      <aside className="sidebar">
+        <div className="brand">
+          <div className="brand-mark">
+            <BarChart3 size={16} />
+          </div>
+          <div>
+            <div className="brand-title">Social Prediction</div>
+            <div className="brand-sub">Owner Console</div>
+          </div>
+        </div>
+
+        <div>
+          <div className="section-label">Workspace</div>
+          <nav className="nav">
+            <button
+              className={`nav-btn ${tab === 'groups' ? 'active' : ''}`}
+              onClick={() => setTab('groups')}
+            >
+              <Users size={15} /> Communities
+            </button>
+            <button
+              className={`nav-btn ${tab === 'curate' ? 'active' : ''}`}
+              onClick={() => setTab('curate')}
+              disabled={!selectedCommunity}
+            >
+              <Compass size={15} /> Curate Markets
+            </button>
+            <button
+              className={`nav-btn ${tab === 'feed' ? 'active' : ''}`}
+              onClick={() => setTab('feed')}
+              disabled={!selectedCommunity}
+            >
+              <Layers size={15} /> Feed & Proposals
+            </button>
+            <button
+              className={`nav-btn ${tab === 'disputes' ? 'active' : ''}`}
+              onClick={() => setTab('disputes')}
+              disabled={!selectedCommunity}
+            >
+              <Gavel size={15} /> Resolution & Disputes
+            </button>
+            <button
+              className={`nav-btn ${tab === 'battles' ? 'active' : ''}`}
+              onClick={() => setTab('battles')}
+              disabled={!selectedCommunity}
+            >
+              <Swords size={15} /> Battles & Rankings
+            </button>
+            <button
+              className={`nav-btn ${tab === 'settings' ? 'active' : ''}`}
+              onClick={() => setTab('settings')}
+              disabled={!selectedCommunity}
+            >
+              <Settings size={15} /> Settings
+            </button>
+          </nav>
+        </div>
+
+        {owner.isPlatformAdmin && (
+          <div>
+            <div className="section-label">Platform Admin</div>
+            <nav className="nav">
+              <button
+                className={`nav-btn ${tab === 'admin-communities' ? 'active' : ''}`}
+                onClick={() => setTab('admin-communities')}
+              >
+                <Users size={15} /> All Communities
+              </button>
+              <button
+                className={`nav-btn ${tab === 'admin' ? 'active' : ''}`}
+                onClick={() => setTab('admin')}
+              >
+                <Shield size={15} /> Battle Manager
+              </button>
+            </nav>
+          </div>
+        )}
+
+        <div className="sidebar-footer">
+          {selectedCommunity && (
+            <div
+              style={{
+                background: 'var(--surface-2)',
+                border: '1px solid var(--border)',
+                borderRadius: 6,
+                padding: '9px 10px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 5,
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 6,
+                }}
+              >
+                <span className="badge badge-info">
+                  {selectedCommunity.platform.toUpperCase()}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setTab('groups')}
+                  style={{
+                    background: 'transparent',
+                    border: 'none',
+                    color: 'var(--text-muted)',
+                    fontSize: 11,
+                    padding: 0,
+                    textDecoration: 'underline',
+                  }}
+                >
+                  Switch
+                </button>
+              </div>
+              <div
+                style={{
+                  fontSize: 13,
+                  fontWeight: 600,
+                  color: 'var(--text)',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
+              >
+                {selectedCommunity.name}
+              </div>
+            </div>
+          )}
+          {onchainStatus?.enabled && onchainStatus.programId && (
+            <div
+              style={{
+                background: 'var(--bg-subtle)',
+                border: '1px solid var(--border)',
+                borderRadius: 6,
+                padding: '9px 10px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 5,
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 6,
+                }}
+              >
+                <span className="badge badge-yes">
+                  SOLANA {onchainStatus.cluster.toUpperCase()}
+                </span>
+                <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+                  LIVE
+                </span>
+              </div>
+              {onchainStatus.programExplorerUrl && (
+                <a
+                  href={onchainStatus.programExplorerUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mono"
+                  style={{
+                    fontSize: 11,
+                    color: 'var(--text-secondary)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    textDecoration: 'none',
+                  }}
+                >
+                  Program: {onchainStatus.programId.slice(0, 4)}...
+                  {onchainStatus.programId.slice(-4)}
+                  <ExternalLink size={11} />
+                </a>
+              )}
+              {onchainStatus.mintExplorerUrl && onchainStatus.usdcMint && (
+                <a
+                  href={onchainStatus.mintExplorerUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mono"
+                  style={{
+                    fontSize: 11,
+                    color: 'var(--text-muted)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    textDecoration: 'none',
+                  }}
+                >
+                  USDC Mint: {onchainStatus.usdcMint.slice(0, 4)}...
+                  {onchainStatus.usdcMint.slice(-4)}
+                  <ExternalLink size={11} />
+                </a>
+              )}
+            </div>
+          )}
+          <div className="owner-meta">
+            <div className="owner-name">{owner.displayName}</div>
+            <div className="owner-email">
+              {owner.email.endsWith('@telegram.local')
+                ? 'Telegram Account'
+                : owner.email}
+            </div>
+          </div>
+          <button className="btn" onClick={handleLogout}>
+            <LogOut size={13} /> Sign Out
+          </button>
+        </div>
+      </aside>
+
+      <div className="main-wrap">
+        <header className="topbar">
+          <div>
+            <h1 className="topbar-title">
+              {tab === 'groups' && 'Communities'}
+              {tab === 'curate' && 'Curate Jupiter Markets'}
+              {tab === 'feed' && 'Community Feed & Proposals'}
+              {tab === 'disputes' && 'Resolution & Disputes'}
+              {tab === 'battles' && 'Battles & Leaderboard'}
+              {tab === 'settings' && 'Community Settings'}
+              {tab === 'admin-communities' && 'Platform Admin — All Communities'}
+              {tab === 'admin' && 'Platform Admin — Battle Manager'}
+            </h1>
+            <div className="topbar-sub">
+              {tab === 'admin-communities'
+                ? 'Inspect and manage every Telegram group and Discord server registered on the platform'
+                : tab === 'admin'
+                  ? 'Create cross-community battles, assign communities, and distribute winner rewards'
+                  : selectedCommunity
+                    ? `${selectedCommunity.name} · ${selectedCommunity.platform.toUpperCase()}`
+                    : 'Activate a Telegram group or Discord server to begin'}
+            </div>
+          </div>
+
+          <div className="controls">
+            <button
+              className="btn"
+              onClick={() => loadTabData()}
+              disabled={loading}
+            >
+              <RefreshCw size={13} /> {loading ? 'Syncing' : 'Refresh'}
+            </button>
+          </div>
+        </header>
+
+        <main className="main">
+          {tab === 'groups' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+              <div className="card">
+                <div className="section-heading" style={{ marginBottom: 4 }}>
+                  <ShieldCheck size={14} /> Activate a Telegram Group
+                </div>
+                <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+                  1. Generate a one-time activation code below.
+                  <br />
+                  2. Add <code>@degencompanion_bot</code> to your Telegram group
+                  as an administrator.
+                  <br />
+                  3. Send the activation command inside the group chat.
+                  <br />
+                  4. Members who want to trade send <code>/start</code> to the
+                  bot in DM to provision their Solana wallet.
+                </div>
+
+                <div className="actions-row" style={{ alignItems: 'center' }}>
+                  <button
+                    className="btn btn-primary"
+                    onClick={handleGenerateCode}
+                  >
+                    <Plus size={14} /> Generate Activation Code
+                  </button>
+                  {activationCode && (
+                    <>
+                      <code className="code-box">
+                        /activate {activationCode}
+                      </code>
+                      <button
+                        className="btn"
+                        onClick={() => {
+                          navigator.clipboard.writeText(
+                            `/activate ${activationCode}`,
+                          );
+                          showToast('Copied activation command');
+                        }}
+                      >
+                        <Copy size={13} /> Copy
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <section>
+                <h2 className="section-heading">
+                  <Users size={14} /> Connected Communities ({communities.length})
+                </h2>
+                {communities.length === 0 ? (
+                  <div className="empty">
+                    No communities activated yet. Generate a code above, run{' '}
+                    <code>/activate &lt;CODE&gt;</code> in your Telegram group,
+                    and click Refresh.
+                  </div>
+                ) : (
+                  <div className="grid">
+                    {communities.map((c) => (
+                      <div className="card" key={c.id}>
+                        <div className="badge-row">
+                          <span className="badge badge-info">
+                            {c.platform.toUpperCase()}
+                          </span>
+                          <span
+                            className={`badge ${
+                              c.isActive !== false ? 'badge-yes' : 'badge-warn'
+                            }`}
+                          >
+                            {c.isActive !== false ? 'Active' : 'Paused'}
+                          </span>
+                        </div>
+                        <div className="question">{c.name}</div>
+                        <div className="meta-row">
+                          <span className="mono">
+                            ID: {c.platformCommunityId}
+                          </span>
+                        </div>
+                        <div className="actions-row">
+                          <button
+                            className="btn btn-primary"
+                            onClick={() => {
+                              setSelectedCommunityId(c.id);
+                              setTab('curate');
+                            }}
+                          >
+                            <ExternalLink size={13} /> Manage Markets
+                          </button>
+                          <button
+                            className="btn"
+                            onClick={() => handleToggleActive(c)}
+                          >
+                            <Power size={13} />{' '}
+                            {c.isActive !== false ? 'Pause' : 'Activate'}
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </div>
+          )}
+
+          {tab === 'curate' && adminActor && (
+            <>
+              <div className="toolbar">
+                <div className="segmented">
+                  {CATEGORIES.map((c) => (
+                    <button
+                      key={c.label}
+                      className={`seg-btn ${
+                        category === c.value && !searchQuery ? 'active' : ''
+                      }`}
+                      onClick={() => {
+                        setSearchQuery('');
+                        setCategory(c.value);
+                      }}
+                    >
+                      {c.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="controls">
+                  <input
+                    className="input"
+                    placeholder="Search Jupiter markets..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && loadTabData()}
+                  />
+                  <button className="btn" onClick={() => loadTabData()}>
+                    <Search size={13} /> Search
+                  </button>
+                </div>
+              </div>
+
+              {jupiterMarkets.length === 0 ? (
+                <div className="empty">
+                  No Jupiter markets found for this filter.
+                </div>
+              ) : (
+                <div className="grid">
+                  {jupiterMarkets.map((m) => (
+                    <div className="card" key={m.id}>
+                      <div className="card-header">
+                        {m.imageUrl && (
+                          <img
+                            className="thumb"
+                            src={m.imageUrl}
+                            alt={m.eventTitle}
+                          />
+                        )}
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div className="badge-row">
+                            <span className="badge">
+                              {m.category.toUpperCase()}
+                            </span>
+                            <span className="badge mono">#{m.shortId}</span>
+                            {m.curated && (
+                              <span className="badge badge-yes">
+                                <Bookmark size={11} /> Curated
+                              </span>
+                            )}
+                          </div>
+                          <div className="event-label">{m.eventTitle}</div>
+                          <div className="question">{m.question}</div>
+                        </div>
+                      </div>
+
+                      <div className="odds-bar">
+                        <div
+                          className="odds-fill"
+                          style={{ width: `${m.odds.yesPercent}%` }}
+                        />
+                      </div>
+                      <div className="odds-labels">
+                        <span className="yes-text">
+                          {m.yesLabel || 'YES'} {m.odds.yesPercent}% ($
+                          {m.yesPrice.toFixed(2)})
+                        </span>
+                        <span className="no-text">
+                          {m.noLabel || 'NO'} {m.odds.noPercent}% ($
+                          {m.noPrice.toFixed(2)})
+                        </span>
+                      </div>
+
+                      <div className="meta-row">
+                        <span>Vol ${m.totalVolume.toLocaleString()}</span>
+                        <span>Resolves {formatResolutionDate(m.closesAt)}</span>
+                      </div>
+
+                      <div className="actions-row">
+                        {m.curated ? (
+                          <button
+                            className="btn btn-danger"
+                            onClick={() => handleUncurate(m)}
+                          >
+                            <Trash2 size={13} /> Remove
+                          </button>
+                        ) : (
+                          <button
+                            className="btn btn-primary"
+                            onClick={() => handleCurate(m)}
+                          >
+                            <Bookmark size={13} /> Curate to Group
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+
+          {tab === 'feed' && adminActor && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+              <form
+                onSubmit={handlePropose}
+                className="card"
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                }}
+              >
+                <Vote size={16} color="var(--text-secondary)" />
+                <input
+                  className="input"
+                  style={{ flex: 1, minWidth: 260 }}
+                  placeholder="Propose a community market (graduates at 10 member approvals)"
+                  value={newQuestion}
+                  onChange={(e) => setNewQuestion(e.target.value)}
+                />
+                <input
+                  type="datetime-local"
+                  className="input"
+                  style={{ width: 210 }}
+                  title="Resolution Date (optional, defaults to 48h)"
+                  value={newResolutionDate}
+                  onChange={(e) => setNewResolutionDate(e.target.value)}
+                />
+                <button type="submit" className="btn btn-primary">
+                  <Plus size={14} /> Create Proposal
+                </button>
+              </form>
+
+              <section>
+                <h2 className="section-heading">
+                  <Vote size={14} /> Pending Proposals ({proposals.length})
+                </h2>
+                {proposals.length === 0 ? (
+                  <div className="empty">No pending community proposals.</div>
+                ) : (
+                  <div className="grid">
+                    {proposals.map((p) => (
+                      <div className="card" key={p.id}>
+                        <div className="badge-row">
+                          <span className="badge mono">#{p.shortId}</span>
+                          <span className="badge badge-info tabular">
+                            {p.approvalCount} / {p.requiredVotes} approvals
+                          </span>
+                        </div>
+                        <div className="question">{p.question}</div>
+                        <div className="odds-bar">
+                          <div
+                            className="odds-fill-info"
+                            style={{
+                              width: `${Math.min(
+                                100,
+                                (p.approvalCount / p.requiredVotes) * 100,
+                              )}%`,
+                            }}
+                          />
+                        </div>
+                        <div className="actions-row">
+                          <button
+                            className="btn btn-info"
+                            onClick={() => handleApproveProposal(p.shortId)}
+                          >
+                            <ThumbsUp size={13} /> Approve ({p.approvalCount}/
+                            {p.requiredVotes})
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              <section>
+                <h2 className="section-heading">
+                  <Layers size={14} /> Active Group Feed ({feedMarkets.length})
+                </h2>
+                {feedMarkets.length === 0 ? (
+                  <div className="empty">
+                    No curated or approved markets in this community yet.
+                  </div>
+                ) : (
+                  <div className="grid">
+                    {feedMarkets.map((m) => (
+                      <div className="card" key={m.id}>
+                        <div className="card-header">
+                          {m.imageUrl && (
+                            <img
+                              className="thumb"
+                              src={m.imageUrl}
+                              alt={m.question}
+                            />
+                          )}
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div className="badge-row">
+                              <span
+                                className={`badge ${
+                                  m.source === 'community'
+                                    ? 'badge-yes'
+                                    : 'badge-info'
+                                }`}
+                              >
+                                {m.source === 'community'
+                                  ? 'Community'
+                                  : 'Jupiter'}
+                              </span>
+                              <span className="badge mono">#{m.shortId}</span>
+                              {m.onchainPubkey && m.explorerUrl && (
+                                <a
+                                  href={m.explorerUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="badge mono"
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 4,
+                                    color: 'var(--accent)',
+                                    textDecoration: 'none',
+                                  }}
+                                >
+                                  PDA {m.onchainPubkey.slice(0, 4)}...
+                                  {m.onchainPubkey.slice(-4)}
+                                  <ExternalLink size={10} />
+                                </a>
+                              )}
+                            </div>
+                            {m.source === 'jupiter' && m.eventTitle && (
+                              <div className="event-label">{m.eventTitle}</div>
+                            )}
+                            <div className="question">{m.question}</div>
+                          </div>
+                        </div>
+                        <div className="odds-bar">
+                          <div
+                            className="odds-fill"
+                            style={{ width: `${m.odds.yesPercent}%` }}
+                          />
+                        </div>
+                        <div className="odds-labels">
+                          <span className="yes-text">
+                            {m.yesLabel || 'YES'} {m.odds.yesPercent}%
+                          </span>
+                          <span className="no-text">
+                            {m.noLabel || 'NO'} {m.odds.noPercent}%
+                          </span>
+                        </div>
+                        <div className="meta-row">
+                          <span>Vol ${m.totalVolume.toLocaleString()}</span>
+                          <span>Resolves {formatResolutionDate(m.closesAt)}</span>
+                        </div>
+                        <div className="actions-row">
+                          {m.source === 'jupiter' && (
+                            <button
+                              className="btn btn-danger"
+                              onClick={() => handleUncurate(m)}
+                            >
+                              <Trash2 size={13} /> Remove
+                            </button>
+                          )}
+                          {(m.status === 'resolved' ||
+                            m.status === 'cancelled') && (
+                            <button
+                              className="btn"
+                              onClick={() => handleBroadcastResult(m)}
+                            >
+                              <Megaphone size={13} /> Broadcast Result
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </div>
+          )}
+
+          {tab === 'disputes' && adminActor && (
+            <div>
+              {communityMarkets.length === 0 ? (
+                <div className="empty">
+                  No graduated community markets yet. Jupiter markets resolve
+                  and broadcast automatically; community markets appear here
+                  once approved.
+                </div>
+              ) : (
+                <div className="grid">
+                  {communityMarkets.map((m) => (
+                    <div className="card" key={m.id}>
+                      <div className="badge-row">
+                        <span className="badge mono">#{m.shortId}</span>
+                        <span
+                          className={`badge ${
+                            m.status === 'disputed'
+                              ? 'badge-no'
+                              : m.status === 'proposed'
+                                ? 'badge-warn'
+                                : 'badge-yes'
+                          }`}
+                        >
+                          {m.status.toUpperCase()}
+                        </span>
+                        {m.onchainPubkey && m.explorerUrl && (
+                          <a
+                            href={m.explorerUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="badge mono"
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 4,
+                              color: 'var(--accent)',
+                              textDecoration: 'none',
+                            }}
+                          >
+                            PDA {m.onchainPubkey.slice(0, 4)}...
+                            {m.onchainPubkey.slice(-4)}
+                            <ExternalLink size={10} />
+                          </a>
+                        )}
+                      </div>
+                      <div className="question">{m.question}</div>
+                      <div className="meta-row">
+                        <span>Vol ${m.totalVolume.toLocaleString()}</span>
+                        <span>Resolves {formatResolutionDate(m.closesAt)}</span>
+                      </div>
+                      {m.status === 'proposed' && (
+                        <div style={{ fontSize: 12, color: 'var(--warn)' }}>
+                          Proposed outcome:{' '}
+                          <strong>{m.proposedOutcome?.toUpperCase()}</strong>
+                          {m.challengeEndsAt && (
+                            <> · Challenge ends {formatResolutionDate(m.challengeEndsAt)}</>
+                          )}
+                        </div>
+                      )}
+                      {m.status === 'disputed' && (
+                        <div style={{ fontSize: 12, color: 'var(--no)' }}>
+                          Dispute reason: {m.disputeReason || 'None provided'}
+                        </div>
+                      )}
+
+                      <div className="actions-row">
+                        {m.status === 'open' && (
+                          <>
+                            <button
+                              className="btn btn-yes"
+                              onClick={() => handleResolve(m.shortId, 'yes')}
+                            >
+                              Propose YES
+                            </button>
+                            <button
+                              className="btn btn-danger"
+                              onClick={() => handleResolve(m.shortId, 'no')}
+                            >
+                              Propose NO
+                            </button>
+                          </>
+                        )}
+                        {m.status === 'proposed' && (
+                          <button
+                            className="btn btn-primary"
+                            onClick={() => handleFinalize(m.shortId)}
+                          >
+                            <CheckCircle2 size={13} /> Finalize & Notify
+                          </button>
+                        )}
+                        {m.status === 'disputed' && (
+                          <>
+                            <button
+                              className="btn btn-yes"
+                              onClick={() => handleRule(m.shortId, 'yes')}
+                            >
+                              Rule YES
+                            </button>
+                            <button
+                              className="btn btn-danger"
+                              onClick={() => handleRule(m.shortId, 'no')}
+                            >
+                              Rule NO
+                            </button>
+                            <button
+                              className="btn btn-warn"
+                              onClick={() => handleRule(m.shortId, 'cancel')}
+                            >
+                              Cancel & Refund
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {tab === 'battles' && adminActor && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+              <section>
+                <h2 className="section-heading">
+                  <Swords size={14} /> Cross-Community Battles
+                </h2>
+                {battles.length === 0 ? (
+                  <div className="empty">No active battles.</div>
+                ) : (
+                  <div className="grid">
+                    {battles.map((b) => (
+                      <div className="card" key={b.id}>
+                        <div className="badge-row">
+                          <span className="badge badge-warn">
+                            {b.status.toUpperCase()}
+                          </span>
+                          <span className="badge tabular">
+                            {b.marketCount} markets
+                          </span>
+                        </div>
+                        <div className="question">{b.title}</div>
+                        {b.standings.map((s) => (
+                          <div className="meta-row" key={s.communityId}>
+                            <span>
+                              #{s.rank} <strong>{s.communityName}</strong> (
+                              {s.platform.toUpperCase()})
+                            </span>
+                            <span>
+                              {s.accuracyPercent}% · $
+                              {s.totalVolume.toLocaleString()}
+                            </span>
+                          </div>
+                        ))}
+                        <div className="actions-row">
+                          <button
+                            className="btn btn-primary"
+                            onClick={() => handleJoinBattle(b.id)}
+                          >
+                            <Swords size={13} /> Enter Battle
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              <section>
+                <h2 className="section-heading">
+                  <Trophy size={14} /> Community Trader Leaderboard
+                </h2>
+                {leaderboard.length === 0 ? (
+                  <div className="empty">
+                    No trades recorded in this community yet.
+                  </div>
+                ) : (
+                  <table className="table">
+                    <thead>
+                      <tr>
+                        <th>Rank</th>
+                        <th>Trader</th>
+                        <th>Accuracy</th>
+                        <th>Trades</th>
+                        <th>Volume</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {leaderboard.map((e) => (
+                        <tr key={e.userId}>
+                          <td className="mono">#{e.rank}</td>
+                          <td>{e.displayName}</td>
+                          <td className="tabular">{e.accuracyPercent}%</td>
+                          <td className="tabular">{e.totalTrades}</td>
+                          <td className="tabular">
+                            ${e.totalVolume.toLocaleString()}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </section>
+            </div>
+          )}
+
+          {tab === 'settings' && selectedCommunity && (
+            <form
+              onSubmit={handleSaveSettings}
+              className="card"
+              style={{ maxWidth: 560 }}
+            >
+              <div className="section-heading" style={{ marginBottom: 4 }}>
+                <Settings size={14} /> Governance & Dispute Rules
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                These settings apply only to{' '}
+                <strong>{selectedCommunity.name}</strong> and control
+                community-proposed markets.
+              </div>
+
+              <label
+                style={{ display: 'flex', flexDirection: 'column', gap: 6 }}
+              >
+                <span style={{ fontSize: 12, fontWeight: 600 }}>
+                  Proposal Approval Quorum (Minimum Unique Votes)
+                </span>
+                <input
+                  className="input"
+                  type="number"
+                  min={1}
+                  max={1000}
+                  value={cfgMinVotes}
+                  onChange={(e) => setCfgMinVotes(e.target.value)}
+                />
+                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                  Number of unique members who must approve a proposal before it
+                  launches as a live tradeable market.
+                </span>
+              </label>
+
+              <label
+                style={{ display: 'flex', flexDirection: 'column', gap: 6 }}
+              >
+                <span style={{ fontSize: 12, fontWeight: 600 }}>
+                  Resolution Challenge Window (Hours)
+                </span>
+                <input
+                  className="input"
+                  type="number"
+                  min={0}
+                  max={168}
+                  step="0.5"
+                  value={cfgChallengeHours}
+                  onChange={(e) => setCfgChallengeHours(e.target.value)}
+                />
+                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                  Time window after a proposed outcome during which traders can
+                  file a dispute before payouts unlock. Set to 0 for instant
+                  resolution.
+                </span>
+              </label>
+
+              <label
+                style={{ display: 'flex', flexDirection: 'column', gap: 6 }}
+              >
+                <span style={{ fontSize: 12, fontWeight: 600 }}>
+                  Dispute Anti-Spam Bond (USDC)
+                </span>
+                <input
+                  className="input"
+                  type="number"
+                  min={0}
+                  max={10000}
+                  step="1"
+                  value={cfgDisputeBond}
+                  onChange={(e) => setCfgDisputeBond(e.target.value)}
+                />
+                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                  Refunded if the dispute overturns the proposed outcome or
+                  cancels the market.
+                </span>
+              </label>
+
+              <div className="actions-row">
+                <button type="submit" className="btn btn-primary">
+                  Save Settings
+                </button>
+              </div>
+            </form>
+          )}
+
+          {tab === 'admin-communities' && owner.isPlatformAdmin && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              <div className="toolbar" style={{ marginBottom: 0 }}>
+                <div className="segmented">
+                  {(['all', 'telegram', 'discord'] as const).map((plat) => (
+                    <button
+                      key={plat}
+                      className={`seg-btn ${adminCommFilter === plat ? 'active' : ''}`}
+                      onClick={() => setAdminCommFilter(plat)}
+                    >
+                      {plat === 'all'
+                        ? `All (${allCommunities.length})`
+                        : plat.charAt(0).toUpperCase() + plat.slice(1)}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  className="input"
+                  placeholder="Search communities by name or ID..."
+                  value={adminCommSearch}
+                  onChange={(e) => setAdminCommSearch(e.target.value)}
+                  style={{ minWidth: 260 }}
+                />
+              </div>
+
+              {(() => {
+                const q = adminCommSearch.trim().toLowerCase();
+                const filtered = allCommunities.filter((c) => {
+                  if (adminCommFilter !== 'all' && c.platform !== adminCommFilter)
+                    return false;
+                  if (
+                    q &&
+                    !c.name.toLowerCase().includes(q) &&
+                    !c.platformCommunityId.toLowerCase().includes(q)
+                  ) {
+                    return false;
+                  }
+                  return true;
+                });
+
+                if (filtered.length === 0) {
+                  return (
+                    <div className="empty">
+                      No communities match the current filter.
+                    </div>
+                  );
+                }
+
+                return (
+                  <table className="table">
+                    <thead>
+                      <tr>
+                        <th>Community</th>
+                        <th>Platform</th>
+                        <th>Chat / Guild ID</th>
+                        <th>Governance Rules</th>
+                        <th>Status</th>
+                        <th>Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filtered.map((c) => {
+                        const status =
+                          c.status ??
+                          (c.isActive === false ? 'paused' : 'active');
+                        const badgeClass =
+                          status === 'active'
+                            ? 'badge-yes'
+                            : status === 'banned'
+                              ? 'badge-no'
+                              : 'badge-warn';
+
+                        return (
+                          <tr key={c.id}>
+                            <td>
+                              <div style={{ fontWeight: 600 }}>{c.name}</div>
+                              {c.moderationReason && (
+                                <div
+                                  style={{
+                                    fontSize: 11,
+                                    color: 'var(--no)',
+                                    marginTop: 2,
+                                  }}
+                                >
+                                  Reason: {c.moderationReason}
+                                </div>
+                              )}
+                            </td>
+                            <td>
+                              <span className="badge badge-info">
+                                {c.platform.toUpperCase()}
+                              </span>
+                            </td>
+                            <td className="mono">{c.platformCommunityId}</td>
+                            <td
+                              className="tabular"
+                              style={{ color: 'var(--text-secondary)' }}
+                            >
+                              {c.proposalMinVotes ?? 10} votes ·{' '}
+                              {c.challengeWindowHours ?? 6}h window · $
+                              {c.disputeBondUsdc ?? 25} bond
+                            </td>
+                            <td>
+                              <span className={`badge ${badgeClass}`}>
+                                {status.toUpperCase()}
+                              </span>
+                            </td>
+                            <td>
+                              <div className="controls">
+                                {status === 'suspended' || status === 'banned' ? (
+                                  <button
+                                    className="btn btn-yes"
+                                    onClick={() =>
+                                      handleAdminModerateCommunity(c, 'active')
+                                    }
+                                  >
+                                    <CheckCircle2 size={12} /> Reinstate
+                                  </button>
+                                ) : (
+                                  <>
+                                    <button
+                                      className="btn btn-warn"
+                                      onClick={() =>
+                                        handleAdminModerateCommunity(
+                                          c,
+                                          'suspended',
+                                        )
+                                      }
+                                    >
+                                      <PauseCircle size={12} /> Suspend
+                                    </button>
+                                    <button
+                                      className="btn btn-danger"
+                                      onClick={() =>
+                                        handleAdminModerateCommunity(c, 'banned')
+                                      }
+                                    >
+                                      <Ban size={12} /> Ban
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                );
+              })()}
+            </div>
+          )}
+
+          {tab === 'admin' && owner.isPlatformAdmin && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+              <form onSubmit={handleAdminCreateBattle} className="card">
+                <div className="section-heading" style={{ marginBottom: 4 }}>
+                  <Swords size={14} /> Create Cross-Community Battle
+                </div>
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                    gap: 10,
+                  }}
+                >
+                  <input
+                    className="input"
+                    placeholder="Battle title (e.g. Weekly Solana Showdown)"
+                    value={battleTitle}
+                    onChange={(e) => setBattleTitle(e.target.value)}
+                    required
+                  />
+                  <input
+                    className="input"
+                    type="number"
+                    min={0}
+                    step="10"
+                    placeholder="Prize pool (USDC)"
+                    value={battlePrize}
+                    onChange={(e) => setBattlePrize(e.target.value)}
+                  />
+                  <input
+                    className="input"
+                    type="number"
+                    min={1}
+                    max={90}
+                    placeholder="Duration (days)"
+                    value={battleDays}
+                    onChange={(e) => setBattleDays(e.target.value)}
+                  />
+                </div>
+                <input
+                  className="input"
+                  placeholder="Optional description"
+                  value={battleDesc}
+                  onChange={(e) => setBattleDesc(e.target.value)}
+                />
+
+                <div>
+                  <div
+                    style={{
+                      fontSize: 12,
+                      color: 'var(--text-muted)',
+                      marginBottom: 8,
+                    }}
+                  >
+                    Select participating communities (optional — you can also add
+                    them later):
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    {allCommunities
+                      .filter((c) => !c.platformCommunityId.startsWith('dm:'))
+                      .map((c) => {
+                        const checked = battleCommunityIds.includes(c.id);
+                        return (
+                          <button
+                            key={c.id}
+                            type="button"
+                            className={`btn ${checked ? 'btn-primary' : ''}`}
+                            onClick={() =>
+                              setBattleCommunityIds((prev) =>
+                                prev.includes(c.id)
+                                  ? prev.filter((id) => id !== c.id)
+                                  : [...prev, c.id],
+                              )
+                            }
+                          >
+                            [{c.platform.toUpperCase()}] {c.name}
+                          </button>
+                        );
+                      })}
+                  </div>
+                </div>
+
+                <div className="actions-row">
+                  <button type="submit" className="btn btn-primary">
+                    <Plus size={14} /> Launch Battle
+                  </button>
+                </div>
+              </form>
+
+              <section>
+                <h2 className="section-heading">
+                  <Award size={14} /> Manage Battles & Reward Winners (
+                  {battles.length})
+                </h2>
+                {battles.length === 0 ? (
+                  <div className="empty">No battles created yet.</div>
+                ) : (
+                  <div className="grid">
+                    {battles.map((b) => (
+                      <div className="card" key={b.id}>
+                        <div className="badge-row">
+                          <span
+                            className={`badge ${
+                              b.status === 'completed'
+                                ? 'badge-yes'
+                                : 'badge-warn'
+                            }`}
+                          >
+                            {b.status.toUpperCase()}
+                          </span>
+                          <span className="badge badge-info tabular">
+                            Prize: ${b.prizePoolUsdc.toLocaleString()} USDC
+                          </span>
+                          <span className="badge tabular">
+                            {b.marketCount} markets
+                          </span>
+                        </div>
+                        <div className="question">{b.title}</div>
+                        {b.winnerCommunityName && (
+                          <div style={{ fontSize: 12, color: 'var(--yes)' }}>
+                            Winner: <strong>{b.winnerCommunityName}</strong>
+                            {b.rewardDistributedAt
+                              ? ` · Rewarded ${new Date(b.rewardDistributedAt).toLocaleDateString()}`
+                              : ''}
+                          </div>
+                        )}
+                        {b.standings.length === 0 ? (
+                          <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                            No communities enrolled yet.
+                          </div>
+                        ) : (
+                          b.standings.map((s) => (
+                            <div className="meta-row" key={s.communityId}>
+                              <span>
+                                #{s.rank} <strong>{s.communityName}</strong> (
+                                {s.platform.toUpperCase()})
+                              </span>
+                              <span>
+                                {s.accuracyPercent}% · $
+                                {s.totalVolume.toLocaleString()} ·{' '}
+                                {s.activeTraders} traders
+                              </span>
+                            </div>
+                          ))
+                        )}
+
+                        {b.status !== 'completed' && (
+                          <>
+                            <div className="controls">
+                              <select
+                                className="select"
+                                style={{ flex: 1 }}
+                                value={addCommByBattle[b.id] || ''}
+                                onChange={(e) =>
+                                  setAddCommByBattle((prev) => ({
+                                    ...prev,
+                                    [b.id]: e.target.value,
+                                  }))
+                                }
+                              >
+                                <option value="">Add community...</option>
+                                {allCommunities
+                                  .filter(
+                                    (c) =>
+                                      !c.platformCommunityId.startsWith('dm:'),
+                                  )
+                                  .map((c) => (
+                                    <option key={c.id} value={c.id}>
+                                      [{c.platform.toUpperCase()}] {c.name}
+                                    </option>
+                                  ))}
+                              </select>
+                              <button
+                                className="btn"
+                                onClick={() => handleAdminAddCommunity(b.id)}
+                                disabled={!addCommByBattle[b.id]}
+                              >
+                                Add
+                              </button>
+                            </div>
+
+                            {b.standings.length > 0 && (
+                              <div className="controls">
+                                <select
+                                  className="select"
+                                  style={{ flex: 1 }}
+                                  value={
+                                    winnerByBattle[b.id] ||
+                                    b.standings[0]?.communityId ||
+                                    ''
+                                  }
+                                  onChange={(e) =>
+                                    setWinnerByBattle((prev) => ({
+                                      ...prev,
+                                      [b.id]: e.target.value,
+                                    }))
+                                  }
+                                >
+                                  {b.standings.map((s) => (
+                                    <option
+                                      key={s.communityId}
+                                      value={s.communityId}
+                                    >
+                                      Winner: #{s.rank} {s.communityName}
+                                    </option>
+                                  ))}
+                                </select>
+                                <button
+                                  className="btn btn-yes"
+                                  onClick={() => handleAdminSettleBattle(b.id)}
+                                >
+                                  <Award size={13} /> Settle & Reward
+                                </button>
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              <section>
+                <h2 className="section-heading">
+                  <Users size={14} /> All Platform Communities (
+                  {allCommunities.length})
+                </h2>
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>Name</th>
+                      <th>Platform</th>
+                      <th>Chat / Guild ID</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {allCommunities.map((c) => (
+                      <tr key={c.id}>
+                        <td>{c.name}</td>
+                        <td>{c.platform.toUpperCase()}</td>
+                        <td className="mono">{c.platformCommunityId}</td>
+                        <td>
+                          <span
+                            className={`badge ${
+                              c.isActive !== false ? 'badge-yes' : 'badge-warn'
+                            }`}
+                          >
+                            {c.isActive !== false ? 'Active' : 'Paused'}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </section>
+            </div>
+          )}
+        </main>
+      </div>
+
+      {moderationModal && (
+        <div
+          className="modal-backdrop"
+          onClick={() => setModerationModal(null)}
+        >
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3 className="modal-title">
+                {moderationModal.status === 'banned' ? (
+                  <Ban size={16} color="var(--no)" />
+                ) : (
+                  <PauseCircle size={16} color="var(--warn)" />
+                )}
+                {moderationModal.status === 'banned'
+                  ? 'Ban Community'
+                  : 'Suspend Community'}
+              </h3>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setModerationModal(null)}
+                aria-label="Close"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="modal-body">
+              <div className="notice-box" style={{ gap: 4 }}>
+                <div className="badge-row">
+                  <span className="badge badge-info">
+                    {moderationModal.community.platform.toUpperCase()}
+                  </span>
+                  <span className="badge mono">
+                    {moderationModal.community.platformCommunityId}
+                  </span>
+                </div>
+                <div
+                  style={{
+                    color: 'var(--text)',
+                    fontWeight: 600,
+                    fontSize: 13,
+                    marginTop: 2,
+                  }}
+                >
+                  {moderationModal.community.name}
+                </div>
+              </div>
+
+              <div>
+                <div
+                  style={{
+                    fontSize: 12,
+                    fontWeight: 600,
+                    marginBottom: 8,
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  Quick reasons
+                </div>
+                <div className="controls">
+                  {[
+                    'Spam or abusive markets',
+                    'Dishonest resolution / manipulation',
+                    'Terms of service violation',
+                  ].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      className="btn"
+                      onClick={() =>
+                        setModerationModal((prev) =>
+                          prev ? { ...prev, reason: preset } : null,
+                        )
+                      }
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <label
+                style={{ display: 'flex', flexDirection: 'column', gap: 6 }}
+              >
+                <span
+                  style={{
+                    fontSize: 12,
+                    fontWeight: 600,
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  Reason (shown to community owner & audit log)
+                </span>
+                <textarea
+                  className="textarea"
+                  placeholder="Enter moderation reason (optional)..."
+                  value={moderationModal.reason}
+                  onChange={(e) =>
+                    setModerationModal((prev) =>
+                      prev ? { ...prev, reason: e.target.value } : null,
+                    )
+                  }
+                  maxLength={300}
+                />
+              </label>
+
+              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                Trading, curating, proposals, and result broadcasts for this
+                community will be blocked immediately until reinstated by a
+                platform admin.
+              </div>
+            </div>
+
+            <div className="modal-footer">
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setModerationModal(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className={`btn ${
+                  moderationModal.status === 'banned'
+                    ? 'btn-danger'
+                    : 'btn-warn'
+                }`}
+                onClick={() =>
+                  executeModeration(
+                    moderationModal.community,
+                    moderationModal.status,
+                    moderationModal.reason,
+                  )
+                }
+              >
+                {moderationModal.status === 'banned' ? (
+                  <>
+                    <Ban size={13} /> Confirm Ban
+                  </>
+                ) : (
+                  <>
+                    <PauseCircle size={13} /> Confirm Suspend
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {toast && (
+        <div className={`toast ${toast.isError ? 'error' : ''}`}>
+          {toast.isError ? <AlertCircle size={15} /> : <CheckCircle2 size={15} />}
+          <span>{toast.msg}</span>
+          {toast.explorerUrl && (
+            <a
+              href={toast.explorerUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{
+                color: 'var(--accent)',
+                marginLeft: 8,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+                fontSize: 12,
+                textDecoration: 'underline',
+              }}
+            >
+              Explorer <ExternalLink size={11} />
+            </a>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
