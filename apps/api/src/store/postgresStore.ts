@@ -2258,8 +2258,9 @@ export class PostgresProtocolService implements ProtocolService {
         and(eq(communities.isActive, true), eq(communities.status, 'active')),
       );
 
+    let broadcastSent = 0;
     if (registeredCommunities.length > 0) {
-      await this.notifier
+      const broadcastRes = await this.notifier
         .broadcastBattleCreated({
           battleTitle: battle.title,
           description: battle.description,
@@ -2276,10 +2277,17 @@ export class PostgresProtocolService implements ProtocolService {
         })
         .catch((err) => {
           console.error('[api] Failed to broadcast new battle:', err);
+          return { sent: 0, failed: 0 };
         });
+      broadcastSent = broadcastRes.sent;
     }
 
-    return this.toBattleView(battle);
+    const view = await this.toBattleView(battle);
+    return {
+      ...view,
+      explorerUrl: explorerUrl ?? view.explorerUrl ?? null,
+      broadcastSent,
+    };
   }
 
   async adminAddCommunityToBattle(params: {
@@ -2402,8 +2410,40 @@ export class PostgresProtocolService implements ProtocolService {
       targets,
     });
 
+    let settleExplorerUrl: string | null = null;
+    if (this.solana) {
+      const shortBattleId = battle.id.replace(/-/g, '').slice(0, 32);
+      const shortCommId = winnerComm.id.replace(/-/g, '').slice(0, 32);
+      const winnerStanding = view.standings.find(
+        (s) => s.communityId === winnerId,
+      );
+      await this.solana
+        .registerCommunity({
+          communityId: shortCommId,
+          platform: winnerComm.platform,
+        })
+        .catch(() => null);
+      const settleRes = await this.solana
+        .settleBattle({
+          battleId: shortBattleId,
+          winnerCommunityId: shortCommId,
+          winnerAccuracyBps: Math.round(
+            (winnerStanding?.accuracyPercent ?? 0) * 100,
+          ),
+        })
+        .catch((err) => {
+          console.error('[api] On-chain settleBattle failed:', err);
+          return null;
+        });
+      settleExplorerUrl = settleRes?.explorerUrl ?? null;
+    }
+
+    const settledView = await this.toBattleView(updated);
     return {
-      battle: await this.toBattleView(updated),
+      battle: {
+        ...settledView,
+        explorerUrl: settleExplorerUrl ?? settledView.explorerUrl ?? null,
+      },
       rewardedTraders,
       perTraderUsdc,
       broadcastSent: broadcast.sent,

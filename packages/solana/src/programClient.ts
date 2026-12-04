@@ -629,6 +629,23 @@ export class SolanaProgramClient {
       const sponsorAta = await this.ensureUserWalletReady(
         this.authority.publicKey,
       );
+      if (this.cluster !== 'mainnet-beta') {
+        const currentBal = await this.getOnchainUsdcBalance(
+          this.authority.publicKey.toBase58(),
+        );
+        if (currentBal < params.prizePoolUsdc) {
+          await mintTo(
+            this.connection,
+            this.authority,
+            this.usdcMint,
+            sponsorAta,
+            this.authority,
+            usdcToAtomic(params.prizePoolUsdc - currentBal),
+            [],
+            { commitment: 'confirmed' },
+          );
+        }
+      }
       const fundData = Buffer.concat([
         anchorDiscriminator('fund_prize_pool'),
         encodeU64(amountAtomic),

@@ -583,7 +583,7 @@ export function App() {
       return;
     }
     try {
-      await dashboardApi.adminCreateBattle({
+      const created = await dashboardApi.adminCreateBattle({
         title: battleTitle.trim(),
         description: battleDesc.trim() || undefined,
         durationDays: Number(battleDays) || 7,
@@ -593,7 +593,13 @@ export function App() {
       setBattleTitle('');
       setBattleDesc('');
       setBattleCommunityIds([]);
-      showToast('Cross-community battle created');
+      showToast(
+        created.broadcastSent
+          ? `Battle "${created.title}" created & announced to ${created.broadcastSent} community(ies)`
+          : `Battle "${created.title}" created`,
+        false,
+        created.explorerUrl,
+      );
       await loadTabData();
     } catch (err) {
       showToast(
@@ -626,6 +632,8 @@ export function App() {
       );
       showToast(
         `Battle settled. Awarded $${res.battle.prizePoolUsdc} across ${res.rewardedTraders} trader(s) ($${res.perTraderUsdc} each), notified ${res.broadcastSent} group(s).`,
+        false,
+        res.battle.explorerUrl,
       );
       await loadTabData();
     } catch (err) {

@@ -208,4 +208,6 @@ export interface BattleView {
   rewardDistributedAt: string | null;
   marketCount: number;
   standings: BattleStanding[];
+  explorerUrl?: string | null;
+  broadcastSent?: number;
 }

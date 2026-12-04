@@ -1561,8 +1561,9 @@ export class MemoryProtocolService implements ProtocolService {
         platformCommunityId: c.platformCommunityId,
         communityName: c.name,
       }));
+    let broadcastSent = 0;
     if (targets.length > 0) {
-      await this.notifier
+      const bRes = await this.notifier
         .broadcastBattleCreated({
           battleTitle: battle.title,
           description: battle.description,
@@ -1572,10 +1573,11 @@ export class MemoryProtocolService implements ProtocolService {
             process.env.DASHBOARD_URL || process.env.WEB_BASE_URL || null,
           targets,
         })
-        .catch(() => {});
+        .catch(() => ({ sent: 0, failed: 0 }));
+      broadcastSent = bRes.sent;
     }
 
-    return this.toBattleView(battle);
+    return { ...this.toBattleView(battle), broadcastSent };
   }
 
   async joinBattle(params: { actor: ActorContext; battleId: string }) {
@@ -1639,8 +1641,9 @@ export class MemoryProtocolService implements ProtocolService {
         platformCommunityId: c.platformCommunityId,
         communityName: c.name,
       }));
+    let broadcastSent = 0;
     if (targets.length > 0) {
-      await this.notifier
+      const bRes = await this.notifier
         .broadcastBattleCreated({
           battleTitle: battle.title,
           description: battle.description,
@@ -1650,10 +1653,11 @@ export class MemoryProtocolService implements ProtocolService {
             process.env.DASHBOARD_URL || process.env.WEB_BASE_URL || null,
           targets,
         })
-        .catch(() => {});
+        .catch(() => ({ sent: 0, failed: 0 }));
+      broadcastSent = bRes.sent;
     }
 
-    return this.toBattleView(battle);
+    return { ...this.toBattleView(battle), broadcastSent };
   }
 
   async adminAddCommunityToBattle(params: {
