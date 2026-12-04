@@ -262,40 +262,90 @@ bot.command('start', async (ctx) => {
     const actor = await extractActor(ctx);
     const profile = await api.getProfile(actor);
     const inGroup = isGroupChat(ctx);
+    const botUsername = ctx.me?.username;
+    const dashboardUrl =
+      process.env.DASHBOARD_URL || process.env.WEB_BASE_URL || '';
+    const isHttpsDashboard = dashboardUrl.startsWith('https://');
+    const solscanCluster = process.env.SOLANA_RPC_URL?.includes('mainnet')
+      ? ''
+      : '?cluster=devnet';
+    const walletSolscanUrl = `https://solscan.io/account/${profile.managedPubkey}${solscanCluster}`;
 
-    const commands = inGroup
-      ? [
-          `/markets — Community curated & active markets`,
-          `/balance — Check balance & stats`,
-          `/portfolio — Your open positions`,
-          `/leaderboard — Top traders in this group`,
-          `/battle — Cross-Community Prediction Battles`,
-          `/faucet — Claim 1,000 Test USDC`,
-          `<i>Message me in private DM for /deposit, /withdraw, or /export.</i>`,
-        ]
-      : [
-          `/balance — Check balance & wallet address`,
-          `/deposit — View your Solana deposit address`,
-          `/withdraw &lt;address&gt; &lt;amount&gt; — Withdraw USDC`,
-          `/export — Export your private key`,
-          `/link [code] — Link Discord & Telegram`,
-          `/faucet — Claim 1,000 Test USDC`,
-          `<i>To trade markets, join an activated community group and run /markets there.</i>`,
-        ];
+    if (inGroup) {
+      const kb = new InlineKeyboard()
+        .text('📊 Browse Markets', 'menu:markets')
+        .text('💧 Claim Test USDC', 'menu:faucet')
+        .row()
+        .text('💼 My Portfolio', 'menu:portfolio')
+        .text('🏆 Leaderboard', 'menu:leaderboard')
+        .row()
+        .text('⚔️ Active Battles', 'menu:battle');
+      if (botUsername) {
+        kb.url('💳 Open Wallet in DM', `https://t.me/${botUsername}?start=wallet`);
+      }
+
+      await ctx.reply(
+        [
+          `🪐 <b>Social Prediction Protocol</b>`,
+          `<i>Trade live crypto, esports, sports &amp; community markets right inside this group — gasless on Solana.</i>`,
+          ``,
+          `💵 Your Balance: <b>$${profile.balanceUsdc.toLocaleString()} USDC</b>`,
+          `📈 Stats: <b>${profile.totalTrades}</b> trades · <b>${profile.accuracyPercent}%</b> accuracy`,
+          ``,
+          `<b>What you can do here:</b>`,
+          `• Tap <b>Browse Markets</b> to bet with 1 click (every bet settles on-chain with a Solscan link)`,
+          `• Tip friends on-chain with <code>/tip @username 10</code>`,
+          `• Compete together in <b>Cross-Community Battles</b> for USDC prizes`,
+        ].join('\n'),
+        {
+          parse_mode: 'HTML',
+          reply_markup: kb,
+          link_preview_options: { is_disabled: true },
+        },
+      );
+      return;
+    }
+
+    const quickBet = ctx.from ? getUserQuickBet(ctx.from.id) : DEFAULT_QUICK_BET_USDC;
+    const kb = new InlineKeyboard()
+      .text('💧 Claim 1,000 Test USDC', 'menu:faucet')
+      .text('💳 Deposit USDC', 'menu:deposit')
+      .row();
+
+    if (botUsername) {
+      kb.url('➕ Add Bot to Your Group', `https://t.me/${botUsername}?startgroup=true`).row();
+    }
+
+    kb.text(`⚙️ Quick Bet ($${quickBet})`, 'menu:setbet')
+      .text('🔗 Link Discord', 'menu:link')
+      .row()
+      .text('🔐 Export Key', 'menu:export')
+      .text('❓ How It Works', 'menu:help');
+
+    if (isHttpsDashboard) {
+      kb.row().url('📊 Open Owner Dashboard', dashboardUrl);
+    }
 
     await ctx.reply(
       [
         `🪐 <b>Welcome to Social Prediction Protocol</b>`,
+        `<i>Your gasless Solana prediction market wallet for Telegram &amp; Discord communities.</i>`,
         ``,
         `💵 Balance: <b>$${profile.balanceUsdc.toLocaleString()} USDC</b>`,
-        ...(inGroup
-          ? []
-          : [`🔑 Wallet: <code>${profile.managedPubkey}</code>`]),
+        `🔑 Wallet: <code>${profile.managedPubkey}</code> · <a href="${walletSolscanUrl}">Solscan</a>`,
         ``,
-        `<b>Commands:</b>`,
-        ...commands,
+        `<b>Get started in 3 steps:</b>`,
+        `1️⃣ Tap <b>Claim 1,000 Test USDC</b> (or <b>Deposit USDC</b>) below`,
+        `2️⃣ Tap <b>Add Bot to Your Group</b> and run <code>/markets</code> inside any activated group`,
+        `3️⃣ Bet in 1 tap, tip friends with <code>/tip @user 10</code>, and win Cross-Community Battles!`,
+        ``,
+        `<i>Need to withdraw? Run <code>/withdraw &lt;address&gt; &lt;amount&gt;</code> here in DM.</i>`,
       ].join('\n'),
-      { parse_mode: 'HTML' },
+      {
+        parse_mode: 'HTML',
+        reply_markup: kb,
+        link_preview_options: { is_disabled: true },
+      },
     );
   } catch (err) {
     await handleError(ctx, err);
@@ -883,6 +933,261 @@ bot.on('callback_query:data', async (ctx) => {
   }
   try {
     const actor = await extractActor(ctx);
+
+    if (data.startsWith('menu:')) {
+      const action = data.slice('menu:'.length);
+      await ctx.answerCallbackQuery().catch(() => {});
+
+      if (action === 'help') {
+        await ctx.reply(
+          [
+            `❓ <b>How Social Prediction Protocol Works</b>`,
+            ``,
+            `• <b>Gasless Solana Trading:</b> Every bet, claim, tip, and faucet mint settles on Solana Devnet with verifiable Solscan links — the protocol covers your SOL gas.`,
+            `• <b>Group Trading:</b> Add me to a Telegram group (or join an activated group) and run <code>/markets</code> to browse &amp; bet with 1 tap.`,
+            `• <b>Custom Bets:</b> Tap <b>Quick Bet</b> for instant trades or <b>Custom $</b> for any amount. Change your default size with <code>/setbet 25</code>.`,
+            `• <b>On-Chain Tips:</b> Send USDC to anyone by running <code>/tip @username 10</code> (or replying to their message with <code>/tip 10</code>).`,
+            `• <b>Community Battles:</b> Communities compete on accuracy &amp; volume across battle markets to split on-chain USDC prize pools.`,
+            `• <b>Self-Custody Anytime:</b> Tap <b>Export Key</b> in private DM to import your wallet into Phantom or Solflare.`,
+          ].join('\n'),
+          { parse_mode: 'HTML' },
+        );
+        return;
+      }
+
+      if (action === 'setbet') {
+        const current = ctx.from
+          ? getUserQuickBet(ctx.from.id)
+          : DEFAULT_QUICK_BET_USDC;
+        await ctx.reply(
+          `⚙️ Your current personal <b>Quick Bet</b> size is <b>$${current} USDC</b>.\n\nTo change it, send:\n<code>/setbet 25</code> (any amount from $1 to $10,000)`,
+          { parse_mode: 'HTML' },
+        );
+        return;
+      }
+
+      if (action === 'deposit') {
+        if (isGroupChat(ctx)) {
+          await ctx.reply(
+            '🔒 For your security, deposits are only shown in a private DM with me.',
+          );
+          return;
+        }
+        const p = await api.getProfile(actor);
+        await ctx.reply(
+          [
+            `💳 <b>Deposit Funds</b>`,
+            ``,
+            `Send Solana USDC to your managed wallet:`,
+            `<code>${p.managedPubkey}</code>`,
+            ``,
+            `💵 Current Balance: <b>$${p.balanceUsdc.toLocaleString()} USDC</b>`,
+            `<i>Testing on Devnet? Tap Claim 1,000 Test USDC or run /faucet.</i>`,
+          ].join('\n'),
+          { parse_mode: 'HTML' },
+        );
+        return;
+      }
+
+      if (action === 'export') {
+        if (isGroupChat(ctx)) {
+          await ctx.reply(
+            '🔒 For your security, private key export is strictly disabled in group chats. Message me in private DM.',
+          );
+          return;
+        }
+        const res = await api.exportPrivateKey(actor);
+        const ttlSeconds = 30;
+        const kb = new InlineKeyboard().text('Delete Now', 'delete_self');
+        const sent = await ctx.reply(
+          [
+            `🔐 <b>Private Key Export (DM Only)</b>`,
+            ``,
+            `Public Key: <code>${res.publicKey}</code>`,
+            `Private Key (tap to reveal, Phantom/Solflare compatible):`,
+            `<tg-spoiler><code>${res.secretKeyBase58}</code></tg-spoiler>`,
+            ``,
+            `⚠️ <b>Never share your private key with anyone.</b>`,
+            `⏳ This message will auto-delete in <b>${ttlSeconds} seconds</b>.`,
+          ].join('\n'),
+          { parse_mode: 'HTML', reply_markup: kb },
+        );
+        setTimeout(() => {
+          ctx.api.deleteMessage(sent.chat.id, sent.message_id).catch(() => {});
+        }, ttlSeconds * 1000);
+        return;
+      }
+
+      if (action === 'link') {
+        const res = await api.linkAccount(actor);
+        if (!res.linked) {
+          await ctx.reply(
+            `🔗 Your one-time link code: <code>${res.code}</code>\nRun <code>/link ${res.code}</code> on Discord within 15 minutes to unify your wallet &amp; stats across both platforms.`,
+            { parse_mode: 'HTML' },
+          );
+        }
+        return;
+      }
+
+      if (action === 'faucet') {
+        try {
+          const res = await api.claimFaucet(actor);
+          const txNote = res.explorerUrl
+            ? `\n🔗 <a href="${res.explorerUrl}">View on Solscan</a>`
+            : '';
+          await ctx.reply(
+            `✅ Minted <b>$${res.creditedUsdc.toLocaleString()} Test USDC</b>!\n💵 New balance: <b>$${res.newBalanceUsdc.toLocaleString()} USDC</b>${txNote}`,
+            { parse_mode: 'HTML', link_preview_options: { is_disabled: true } },
+          );
+        } catch (err) {
+          if (
+            err instanceof ProtocolApiError &&
+            err.status === 429 &&
+            err.retryAfterSeconds &&
+            ctx.chat &&
+            ctx.from
+          ) {
+            const unlockAt = Date.now() + err.retryAfterSeconds * 1000;
+            const timerKey = `${ctx.chat.id}:${ctx.from.id}`;
+            const existing = faucetCountdownTimers.get(timerKey);
+            if (existing) {
+              clearInterval(existing);
+              faucetCountdownTimers.delete(timerKey);
+            }
+            const renderCooldown = (remSec: number) =>
+              `❌ <b>Faucet Failed:</b> Faucet already claimed within the last 15 minutes.\n⏳ Try again in <b>${formatCountdown(remSec)}</b>`;
+            const initialRem = Math.max(
+              1,
+              Math.ceil((unlockAt - Date.now()) / 1000),
+            );
+            const sent = await ctx.reply(renderCooldown(initialRem), {
+              parse_mode: 'HTML',
+            });
+            const interval = setInterval(async () => {
+              const remSec = Math.ceil((unlockAt - Date.now()) / 1000);
+              if (remSec <= 0) {
+                clearInterval(interval);
+                faucetCountdownTimers.delete(timerKey);
+                await ctx.api
+                  .editMessageText(
+                    sent.chat.id,
+                    sent.message_id,
+                    `✅ <b>Faucet Ready!</b>\nYour 15-minute cooldown has ended — run /faucet to claim <b>$1,000 Test USDC</b>.`,
+                    { parse_mode: 'HTML' },
+                  )
+                  .catch(() => {});
+                return;
+              }
+              try {
+                await ctx.api.editMessageText(
+                  sent.chat.id,
+                  sent.message_id,
+                  renderCooldown(remSec),
+                  { parse_mode: 'HTML' },
+                );
+              } catch {
+                clearInterval(interval);
+                faucetCountdownTimers.delete(timerKey);
+              }
+            }, 5000);
+            faucetCountdownTimers.set(timerKey, interval);
+            return;
+          }
+          const msg =
+            err instanceof ProtocolApiError
+              ? err.message
+              : err instanceof Error
+                ? err.message
+                : 'Faucet failed';
+          await ctx.reply(`❌ <b>Faucet Failed:</b> ${escapeHtml(msg)}`, {
+            parse_mode: 'HTML',
+          });
+        }
+        return;
+      }
+
+      if (action === 'markets') {
+        if (!isGroupChat(ctx)) {
+          await ctx.reply(
+            'Trading is available inside activated community groups. Add me to a group and run /markets there!',
+          );
+          return;
+        }
+        const list = await getUserMarkets(ctx, actor, true);
+        if (list.length === 0) {
+          await ctx.reply(
+            'No active markets in this community yet. Ask a community admin to curate markets from the dashboard.',
+          );
+          return;
+        }
+        const ownerId = String(ctx.from?.id ?? '');
+        await sendMarketCard(ctx, list[0], {
+          index: 0,
+          total: list.length,
+          ownerId,
+          ownerLabel: mentionUser(ctx),
+        });
+        return;
+      }
+
+      if (action === 'portfolio') {
+        const { profile, positions } = await api.getPortfolio(actor);
+        if (positions.length === 0) {
+          await ctx.reply(
+            `💼 Balance: <b>$${profile.balanceUsdc.toLocaleString()} USDC</b>\nNo open positions yet. Tap Browse Markets or run /markets to trade!`,
+            { parse_mode: 'HTML' },
+          );
+          return;
+        }
+        const lines = [
+          `💼 <b>Portfolio</b> — Balance: <b>$${profile.balanceUsdc.toLocaleString()} USDC</b>`,
+          ``,
+          ...positions.map((p) => {
+            const badge = p.side === 'yes' ? '✅ YES' : '❌ NO';
+            const claimTag =
+              p.claimablePayout > 0
+                ? ` · 💸 Claimable: $${p.claimablePayout}`
+                : '';
+            return `• <code>#${p.marketShortId}</code> ${badge} — ${p.shares} shares ($${p.estimatedValue} est.)${claimTag}`;
+          }),
+        ];
+        await ctx.reply(lines.join('\n'), { parse_mode: 'HTML' });
+        return;
+      }
+
+      if (action === 'leaderboard') {
+        const scope = isGroupChat(ctx) ? 'community' : 'global';
+        const { entries } = await api.getLeaderboard(actor, scope);
+        if (entries.length === 0) {
+          await ctx.reply('No trades recorded yet on this leaderboard.');
+          return;
+        }
+        const lines = [
+          `🏆 <b>${scope === 'global' ? 'Global' : 'Community'} Leaderboard</b>`,
+          ``,
+          ...entries.map(
+            (e) =>
+              `${e.rank}. <b>${escapeHtml(e.displayName)}</b> — ${e.accuracyPercent}% accuracy · $${e.totalVolume.toLocaleString()} vol (${e.totalTrades} trades)`,
+          ),
+        ];
+        await ctx.reply(lines.join('\n'), { parse_mode: 'HTML' });
+        return;
+      }
+
+      if (action === 'battle') {
+        const battles = await api.listBattles();
+        if (battles.length === 0) {
+          await ctx.reply('No active Cross-Community Battles yet.');
+          return;
+        }
+        for (const battle of battles.slice(0, 3)) {
+          await ctx.reply(formatBattleCard(battle), { parse_mode: 'HTML' });
+        }
+        return;
+      }
+
+      return;
+    }
 
     if (data.startsWith('mkt_nav:')) {
       if (!isGroupChat(ctx) || !ctx.from) {
