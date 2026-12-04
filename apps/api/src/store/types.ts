@@ -56,6 +56,22 @@ export interface ProtocolService {
     txSignature: string;
     explorerUrl?: string | null;
   }>;
+
+  tip(params: {
+    actor: ActorContext;
+    recipientHandle?: string;
+    recipientPlatformUserId?: string;
+    amountUsdc: number;
+  }): Promise<{
+    amountUsdc: number;
+    recipientHandle: string;
+    recipientDisplayName: string;
+    recipientPubkey: string;
+    senderNewBalanceUsdc: number;
+    recipientNewBalanceUsdc: number;
+    txSignature: string;
+    explorerUrl?: string | null;
+  }>;
   exportPrivateKey(actor: ActorContext): Promise<{
     publicKey: string;
     secretKeyBase58: string;

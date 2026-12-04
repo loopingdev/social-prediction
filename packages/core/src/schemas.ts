@@ -111,6 +111,18 @@ export const withdrawSchema = z.object({
   amountUsdc: z.number().positive().max(1_000_000),
 });
 
+export const tipSchema = z
+  .object({
+    actor: actorContextSchema,
+    recipientHandle: z.string().trim().min(1).max(64).optional(),
+    recipientPlatformUserId: z.string().trim().min(1).max(128).optional(),
+    amountUsdc: z.number().min(0.01).max(100_000),
+  })
+  .refine(
+    (d) => Boolean(d.recipientHandle || d.recipientPlatformUserId),
+    'Specify a recipient @username or reply to their message',
+  );
+
 export const createBattleSchema = z.object({
   actor: actorContextSchema,
   title: z.string().min(4).max(120),

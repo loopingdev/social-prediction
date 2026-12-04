@@ -14,6 +14,7 @@ import {
   proposeMarketSchema,
   resolveMarketSchema,
   ruleDisputeSchema,
+  tipSchema,
   tradeSchema,
   withdrawSchema,
 } from '@social-prediction/core';
@@ -484,6 +485,11 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
   app.post('/v1/identity/withdraw', async (req) => {
     const body = withdrawSchema.parse(req.body);
     return service.withdraw(body);
+  });
+
+  app.post('/v1/identity/tip', async (req) => {
+    const body = tipSchema.parse(req.body);
+    return service.tip(body);
   });
 
   app.post('/v1/identity/export-key', async (req) => {

@@ -10,6 +10,24 @@ export const slashCommands = [
     .setDescription('Claim 1,000 Test USDC (paper-trading mode)'),
 
   new SlashCommandBuilder()
+    .setName('tip')
+    .setDescription('Send an on-chain USDC tip to another member')
+    .addUserOption((opt) =>
+      opt
+        .setName('user')
+        .setDescription('Member to tip')
+        .setRequired(true),
+    )
+    .addNumberOption((opt) =>
+      opt
+        .setName('amount')
+        .setDescription('Amount in USDC (e.g. 10)')
+        .setMinValue(0.01)
+        .setMaxValue(100000)
+        .setRequired(true),
+    ),
+
+  new SlashCommandBuilder()
     .setName('markets')
     .setDescription('View your server curated Jupiter markets and approved community markets'),
 

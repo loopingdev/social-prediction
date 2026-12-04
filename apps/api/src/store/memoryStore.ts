@@ -560,6 +560,67 @@ export class MemoryProtocolService implements ProtocolService {
     };
   }
 
+  async tip(params: {
+    actor: ActorContext;
+    recipientHandle?: string;
+    recipientPlatformUserId?: string;
+    amountUsdc: number;
+  }) {
+    const sender = this.ensureUser(params.actor);
+    const amountUsdc = Math.round(params.amountUsdc * 100) / 100;
+    const cleanHandle = params.recipientHandle?.replace(/^@/, '').trim().toLowerCase();
+
+    let recipientSocial: MemSocialAccount | undefined;
+    for (const acct of this.socialAccounts.values()) {
+      if (
+        params.recipientPlatformUserId &&
+        acct.platform === params.actor.platform &&
+        acct.platformUserId === params.recipientPlatformUserId
+      ) {
+        recipientSocial = acct;
+        break;
+      }
+      if (cleanHandle && acct.handle.toLowerCase() === cleanHandle) {
+        recipientSocial = acct;
+        if (acct.platform === params.actor.platform) break;
+      }
+    }
+
+    if (!recipientSocial) {
+      throw new ProtocolError(
+        404,
+        `@${cleanHandle || 'user'} hasn't initialized their wallet yet. Ask them to run /start or /faucet first.`,
+      );
+    }
+
+    const recipient = this.users.get(recipientSocial.userId);
+    if (!recipient) throw new ProtocolError(404, 'Recipient wallet not found');
+    if (recipient.id === sender.id) {
+      throw new ProtocolError(400, 'You cannot tip yourself');
+    }
+    if (sender.balanceUsdc < amountUsdc) {
+      throw new ProtocolError(
+        400,
+        `Insufficient balance ($${sender.balanceUsdc.toFixed(2)} USDC). Run /faucet first.`,
+      );
+    }
+
+    sender.balanceUsdc = Math.round((sender.balanceUsdc - amountUsdc) * 100) / 100;
+    recipient.balanceUsdc = Math.round((recipient.balanceUsdc + amountUsdc) * 100) / 100;
+    const txSignature = `sim_tip_${randomBytes(16).toString('hex')}`;
+
+    return {
+      amountUsdc,
+      recipientHandle: recipientSocial.handle,
+      recipientDisplayName: recipient.displayName,
+      recipientPubkey: recipient.managedPubkey,
+      senderNewBalanceUsdc: sender.balanceUsdc,
+      recipientNewBalanceUsdc: recipient.balanceUsdc,
+      txSignature,
+      explorerUrl: null,
+    };
+  }
+
   async exportPrivateKey(actor: ActorContext) {
     const user = this.ensureUser(actor);
     return exportManagedWalletBase58(

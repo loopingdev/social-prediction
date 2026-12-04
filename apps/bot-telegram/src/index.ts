@@ -483,6 +483,69 @@ bot.command('setbet', async (ctx) => {
   );
 });
 
+bot.command('tip', async (ctx) => {
+  const raw = (ctx.match || '').trim();
+  const parts = raw.split(/\s+/).filter(Boolean);
+  const replyFrom = ctx.message?.reply_to_message?.from;
+
+  let recipientHandle: string | undefined;
+  let recipientPlatformUserId: string | undefined;
+  let amountStr: string | undefined;
+
+  if (parts.length >= 2) {
+    recipientHandle = parts[0].replace(/^@/, '').trim();
+    amountStr = parts[1];
+  } else if (parts.length === 1 && replyFrom && !replyFrom.is_bot) {
+    recipientPlatformUserId = String(replyFrom.id);
+    recipientHandle = replyFrom.username || undefined;
+    amountStr = parts[0];
+  }
+
+  const amountUsdc = Number((amountStr || '').replace(/^\$/, ''));
+  if (
+    (!recipientHandle && !recipientPlatformUserId) ||
+    !Number.isFinite(amountUsdc) ||
+    amountUsdc <= 0
+  ) {
+    await ctx.reply(
+      'Usage: <code>/tip @username &lt;amount&gt;</code> (or reply to a user\'s message with <code>/tip &lt;amount&gt;</code>)\nExample: <code>/tip @PLOTBSC 10</code>',
+      { parse_mode: 'HTML' },
+    );
+    return;
+  }
+
+  try {
+    const actor = await extractActor(ctx);
+    const res = await api.tip(actor, {
+      recipientHandle,
+      recipientPlatformUserId,
+      amountUsdc,
+    });
+    const recipientLabel =
+      res.recipientHandle && !res.recipientHandle.startsWith('tg_')
+        ? `@${escapeHtml(res.recipientHandle)}`
+        : escapeHtml(res.recipientDisplayName);
+    const txNote = res.explorerUrl
+      ? ` · <a href="${res.explorerUrl}">View on Solscan</a>`
+      : '';
+    await ctx.reply(
+      `💸 ${mentionUser(ctx)} tipped <b>$${res.amountUsdc.toLocaleString()} USDC</b> to <b>${recipientLabel}</b>${txNote}`,
+      { parse_mode: 'HTML', link_preview_options: { is_disabled: true } },
+    );
+  } catch (err) {
+    const msg =
+      err instanceof ProtocolApiError
+        ? err.message
+        : err instanceof Error
+          ? err.message
+          : 'Tip failed';
+    await ctx.reply(
+      `❌ ${mentionUser(ctx)} <b>Tip Failed:</b> ${escapeHtml(msg)}`,
+      { parse_mode: 'HTML' },
+    );
+  }
+});
+
 bot.command('faucet', async (ctx) => {
   try {
     const actor = await extractActor(ctx);
@@ -1227,6 +1290,7 @@ async function syncTelegramCommands() {
         { command: 'export', description: 'Export private key (DM only)' },
         { command: 'link', description: 'Link Discord & Telegram accounts' },
         { command: 'setbet', description: 'Set your personal Quick Bet USD size' },
+        { command: 'tip', description: 'Tip USDC on-chain to @username' },
         { command: 'faucet', description: 'Claim 1,000 Test USDC' },
       ],
       { scope: { type: 'all_private_chats' } },
@@ -1242,6 +1306,7 @@ async function syncTelegramCommands() {
         { command: 'leaderboard', description: 'Top traders in this group' },
         { command: 'dispute', description: 'Dispute a proposed community market outcome' },
         { command: 'battle', description: 'Cross-Community Prediction Battles' },
+        { command: 'tip', description: 'Tip USDC on-chain to @username' },
         { command: 'faucet', description: 'Claim 1,000 Test USDC' },
         { command: 'activate', description: 'Link this group to Owner Dashboard (admins)' },
       ],

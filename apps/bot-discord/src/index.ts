@@ -175,7 +175,10 @@ client.on(Events.InteractionCreate, async (interaction) => {
               : interaction.isChatInputCommand() &&
                   interaction.commandName === 'faucet'
                 ? '❌ **Faucet Failed:**'
-                : '❌ **Action Failed:**';
+                : interaction.isChatInputCommand() &&
+                    interaction.commandName === 'tip'
+                  ? '❌ **Tip Failed:**'
+                  : '❌ **Action Failed:**';
       const content = `${prefix} ${msg}`;
       if (interaction.deferred && !interaction.replied) {
         await interaction.editReply({ content }).catch(async () => {
@@ -211,6 +214,25 @@ async function handleSlashCommand(interaction: ChatInputCommandInteraction) {
         ]
           .filter(Boolean)
           .join('\n'),
+      });
+      return;
+    }
+
+    case 'tip': {
+      await interaction.deferReply();
+      const targetUser = interaction.options.getUser('user', true);
+      const amountUsdc = interaction.options.getNumber('amount', true);
+      if (targetUser.bot) {
+        await interaction.editReply('❌ **Tip Failed:** You cannot tip a bot.');
+        return;
+      }
+      const res = await api.tip(actor, {
+        recipientPlatformUserId: targetUser.id,
+        recipientHandle: targetUser.username,
+        amountUsdc,
+      });
+      await interaction.editReply({
+        content: `💸 <@${interaction.user.id}> tipped **$${res.amountUsdc.toLocaleString()} USDC** to <@${targetUser.id}>${solscanLink(res.explorerUrl)}`,
       });
       return;
     }

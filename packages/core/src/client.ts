@@ -111,6 +111,29 @@ export class ProtocolApiClient {
     });
   }
 
+  tip(
+    actor: ActorContext,
+    params: {
+      recipientHandle?: string;
+      recipientPlatformUserId?: string;
+      amountUsdc: number;
+    },
+  ) {
+    return this.request<{
+      amountUsdc: number;
+      recipientHandle: string;
+      recipientDisplayName: string;
+      recipientPubkey: string;
+      senderNewBalanceUsdc: number;
+      recipientNewBalanceUsdc: number;
+      txSignature: string;
+      explorerUrl?: string | null;
+    }>('POST', '/v1/identity/tip', {
+      actor,
+      ...params,
+    });
+  }
+
   exportPrivateKey(actor: ActorContext) {
     return this.request<{ publicKey: string; secretKeyBase58: string }>(
       'POST',

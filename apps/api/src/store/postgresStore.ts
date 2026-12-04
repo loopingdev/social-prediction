@@ -582,6 +582,122 @@ export class PostgresProtocolService implements ProtocolService {
     };
   }
 
+  async tip(params: {
+    actor: ActorContext;
+    recipientHandle?: string;
+    recipientPlatformUserId?: string;
+    amountUsdc: number;
+  }) {
+    const sender = await this.ensureUser(params.actor);
+    const amountUsdc = Math.round(params.amountUsdc * 100) / 100;
+    if (amountUsdc <= 0) {
+      throw new ProtocolError(400, 'Tip amount must be greater than $0');
+    }
+
+    let recipientSocial: typeof socialAccounts.$inferSelect | undefined;
+    if (params.recipientPlatformUserId) {
+      const [byId] = await this.db
+        .select()
+        .from(socialAccounts)
+        .where(
+          and(
+            eq(socialAccounts.platform, params.actor.platform),
+            eq(socialAccounts.platformUserId, params.recipientPlatformUserId),
+          ),
+        )
+        .limit(1);
+      recipientSocial = byId;
+    }
+
+    const cleanHandle = params.recipientHandle?.replace(/^@/, '').trim();
+    if (!recipientSocial && cleanHandle) {
+      const matches = await this.db
+        .select()
+        .from(socialAccounts)
+        .where(sql`lower(${socialAccounts.handle}) = lower(${cleanHandle})`);
+      recipientSocial =
+        matches.find((m) => m.platform === params.actor.platform) ?? matches[0];
+    }
+
+    if (!recipientSocial) {
+      const label = cleanHandle ? `@${cleanHandle}` : 'That user';
+      throw new ProtocolError(
+        404,
+        `${label} hasn't initialized their wallet yet. Ask them to run /start or /faucet first.`,
+      );
+    }
+
+    const [recipient] = await this.db
+      .select()
+      .from(users)
+      .where(eq(users.id, recipientSocial.userId))
+      .limit(1);
+
+    if (!recipient) {
+      throw new ProtocolError(404, 'Recipient wallet not found');
+    }
+    if (recipient.id === sender.id) {
+      throw new ProtocolError(400, 'You cannot tip yourself');
+    }
+
+    const senderCurrentBal = this.solana
+      ? await this.solana.getOnchainUsdcBalance(sender.managedPubkey)
+      : sender.balanceUsdc;
+
+    if (senderCurrentBal < amountUsdc) {
+      throw new ProtocolError(
+        400,
+        `Insufficient on-chain balance ($${senderCurrentBal.toFixed(2)} USDC). Run /faucet or /deposit first.`,
+      );
+    }
+
+    let txSignature = `sim_tip_${randomBytes(16).toString('hex')}`;
+    let explorerUrl: string | null = null;
+    let senderNewBalanceUsdc =
+      Math.round((senderCurrentBal - amountUsdc) * 100) / 100;
+    let recipientNewBalanceUsdc =
+      Math.round((recipient.balanceUsdc + amountUsdc) * 100) / 100;
+
+    if (this.solana) {
+      const onchain = await this.solana.transferUsdc({
+        senderEncryptedKey: sender.encryptedSecretKey,
+        destinationAddress: recipient.managedPubkey,
+        amountUsdc,
+      });
+      txSignature = onchain.signature;
+      explorerUrl = onchain.explorerUrl;
+      senderNewBalanceUsdc =
+        Math.round(
+          (await this.solana.getOnchainUsdcBalance(sender.managedPubkey)) * 100,
+        ) / 100;
+      recipientNewBalanceUsdc =
+        Math.round(
+          (await this.solana.getOnchainUsdcBalance(recipient.managedPubkey)) *
+            100,
+        ) / 100;
+    }
+
+    await this.db
+      .update(users)
+      .set({ balanceUsdc: senderNewBalanceUsdc })
+      .where(eq(users.id, sender.id));
+    await this.db
+      .update(users)
+      .set({ balanceUsdc: recipientNewBalanceUsdc })
+      .where(eq(users.id, recipient.id));
+
+    return {
+      amountUsdc,
+      recipientHandle: recipientSocial.handle,
+      recipientDisplayName: recipient.displayName,
+      recipientPubkey: recipient.managedPubkey,
+      senderNewBalanceUsdc,
+      recipientNewBalanceUsdc,
+      txSignature,
+      explorerUrl,
+    };
+  }
+
   async exportPrivateKey(actor: ActorContext) {
     const user = await this.ensureUser(actor);
     return exportManagedWalletBase58(
