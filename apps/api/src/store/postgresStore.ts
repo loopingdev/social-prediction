@@ -2895,6 +2895,102 @@ export class PostgresProtocolService implements ProtocolService {
     return this.toCommunityView(updated);
   }
 
+  async adminListDisputes(): Promise<MarketSummary[]> {
+    const rows = await this.db
+      .select()
+      .from(markets)
+      .where(
+        and(eq(markets.scope, 'community'), eq(markets.status, 'disputed')),
+      )
+      .orderBy(desc(markets.createdAt))
+      .limit(50);
+    return Promise.all(rows.map((r) => this.toCommunityMarketSummary(r)));
+  }
+
+  async adminRuleDispute(params: {
+    marketIdOrShortId: string;
+    ruling: DisputeRuling;
+  }): Promise<MarketSummary> {
+    const commRow = await this.findCommunityMarketRow(params.marketIdOrShortId);
+    if (!commRow) throw new ProtocolError(404, 'Community market not found');
+    if (commRow.status !== 'disputed') {
+      throw new ProtocolError(400, 'Market is not currently disputed');
+    }
+
+    let txExplorerUrl: string | null = null;
+    if (this.solana && commRow.onchainPubkey && commRow.disputedByUserId) {
+      const [disputer] = await this.db
+        .select({ managedPubkey: users.managedPubkey })
+        .from(users)
+        .where(eq(users.id, commRow.disputedByUserId))
+        .limit(1);
+      if (disputer) {
+        const res = await this.solana.ruleDispute({
+          marketShortId: commRow.shortId,
+          disputerAddress: disputer.managedPubkey,
+          ruling: params.ruling,
+        });
+        txExplorerUrl = res.explorerUrl;
+      }
+    }
+
+    const overturned =
+      params.ruling === 'cancel' || params.ruling !== commRow.proposedOutcome;
+
+    if (overturned && commRow.disputedByUserId && commRow.disputeBondUsdc > 0) {
+      await this.db
+        .update(users)
+        .set({
+          balanceUsdc: sql`${users.balanceUsdc} + ${commRow.disputeBondUsdc}`,
+        })
+        .where(eq(users.id, commRow.disputedByUserId));
+    }
+
+    const [updated] = await this.db
+      .update(markets)
+      .set(
+        params.ruling === 'cancel'
+          ? { status: 'cancelled', outcome: null, resolvedAt: new Date() }
+          : {
+              status: 'resolved',
+              outcome: params.ruling,
+              resolvedAt: new Date(),
+            },
+      )
+      .where(eq(markets.id, commRow.id))
+      .returning();
+
+    if (params.ruling !== 'cancel') {
+      await this.creditWinners(commRow.id, params.ruling);
+    }
+
+    const summary = await this.toCommunityMarketSummary(updated);
+    const ruledSummary = txExplorerUrl
+      ? { ...summary, explorerUrl: txExplorerUrl }
+      : summary;
+
+    if (commRow.communityId) {
+      const [c] = await this.db
+        .select()
+        .from(communities)
+        .where(eq(communities.id, commRow.communityId))
+        .limit(1);
+      if (c && c.isActive) {
+        await this.notifier
+          .broadcastMarketResult(ruledSummary, [
+            {
+              platform: c.platform,
+              platformCommunityId: c.platformCommunityId,
+              communityName: c.name,
+            },
+          ])
+          .catch(() => {});
+      }
+    }
+
+    return ruledSummary;
+  }
+
   async listCommunities(): Promise<CommunityView[]> {
     const rows = await this.db
       .select()

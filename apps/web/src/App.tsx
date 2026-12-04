@@ -57,7 +57,8 @@ type Tab =
   | 'battles'
   | 'settings'
   | 'admin'
-  | 'admin-communities';
+  | 'admin-communities'
+  | 'admin-disputes';
 
 const CATEGORIES: Array<{ label: string; value?: MarketCategory }> = [
   { label: 'Trending', value: undefined },
@@ -121,6 +122,7 @@ export function App() {
 
   // Platform Admin state
   const [allCommunities, setAllCommunities] = useState<CommunityView[]>([]);
+  const [adminDisputes, setAdminDisputes] = useState<MarketSummary[]>([]);
   const [adminCommFilter, setAdminCommFilter] = useState<'all' | 'telegram' | 'discord'>('all');
   const [adminCommSearch, setAdminCommSearch] = useState('');
   const [moderationModal, setModerationModal] = useState<{
@@ -289,18 +291,24 @@ export function App() {
       return;
     }
 
-    if (tab === 'admin' || tab === 'admin-communities') {
+    if (
+      tab === 'admin' ||
+      tab === 'admin-communities' ||
+      tab === 'admin-disputes'
+    ) {
       setLoading(true);
       try {
-        const [allComms, bList, mktList] = await Promise.all([
+        const [allComms, bList, disputeList, mktList] = await Promise.all([
           dashboardApi.listAllCommunities(),
           dashboardApi.listBattles(),
+          dashboardApi.adminListDisputes().catch(() => []),
           tab === 'admin'
             ? dashboardApi.adminSearchMarkets({ limit: 12 }).catch(() => [])
             : Promise.resolve([]),
         ]);
         setAllCommunities(allComms);
         setBattles(bList);
+        setAdminDisputes(disputeList);
         if (tab === 'admin' && mktList.length > 0) {
           setBattleMarketResults(mktList);
         }
@@ -579,6 +587,23 @@ export function App() {
       await dashboardApi.broadcastMarketResult(shortId).catch(() => null);
       showToast(
         `Ruling applied (${ruling.toUpperCase()}) on #${shortId}`,
+        false,
+        updated.explorerUrl,
+      );
+      await loadTabData();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Ruling failed', true);
+    }
+  };
+
+  const handleAdminRuleDispute = async (
+    shortId: string,
+    ruling: 'yes' | 'no' | 'cancel',
+  ) => {
+    try {
+      const updated = await dashboardApi.adminRuleDispute(shortId, ruling);
+      showToast(
+        `Arbiter ruling recorded (${ruling.toUpperCase()}) & group notified`,
         false,
         updated.explorerUrl,
       );
@@ -930,6 +955,20 @@ export function App() {
               >
                 <Shield size={15} /> Battle Manager
               </button>
+              <button
+                className={`nav-btn ${tab === 'admin-disputes' ? 'active' : ''}`}
+                onClick={() => setTab('admin-disputes')}
+              >
+                <Gavel size={15} /> Dispute Cases
+                {adminDisputes.length > 0 && (
+                  <span
+                    className="badge badge-no"
+                    style={{ marginLeft: 'auto', padding: '1px 6px' }}
+                  >
+                    {adminDisputes.length}
+                  </span>
+                )}
+              </button>
             </nav>
           </div>
         )}
@@ -1082,13 +1121,16 @@ export function App() {
               {tab === 'settings' && 'Community Settings'}
               {tab === 'admin-communities' && 'Platform Admin — All Communities'}
               {tab === 'admin' && 'Platform Admin — Battle Manager'}
+              {tab === 'admin-disputes' && 'Arbiter Council — Dispute Cases'}
             </h1>
             <div className="topbar-sub">
               {tab === 'admin-communities'
                 ? 'Inspect and manage every Telegram group and Discord server registered on the platform'
                 : tab === 'admin'
                   ? 'Create cross-community battles, assign communities, and distribute winner rewards'
-                  : selectedCommunity
+                  : tab === 'admin-disputes'
+                    ? 'Review escalated community market disputes and issue binding on-chain Arbiter rulings'
+                    : selectedCommunity
                     ? `${selectedCommunity.name} · ${selectedCommunity.platform.toUpperCase()}`
                     : 'Activate a Telegram group or Discord server to begin'}
             </div>
@@ -1653,26 +1695,27 @@ export function App() {
                           </button>
                         )}
                         {m.status === 'disputed' && (
-                          <>
-                            <button
-                              className="btn btn-yes"
-                              onClick={() => handleRule(m.shortId, 'yes')}
-                            >
-                              Rule YES
-                            </button>
-                            <button
-                              className="btn btn-danger"
-                              onClick={() => handleRule(m.shortId, 'no')}
-                            >
-                              Rule NO
-                            </button>
-                            <button
-                              className="btn btn-warn"
-                              onClick={() => handleRule(m.shortId, 'cancel')}
-                            >
-                              Cancel & Refund
-                            </button>
-                          </>
+                          <div
+                            style={{
+                              fontSize: 12,
+                              color: 'var(--warn)',
+                              background: 'var(--warn-bg)',
+                              border: '1px solid var(--warn-border)',
+                              borderRadius: 8,
+                              padding: '8px 10px',
+                              width: '100%',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 8,
+                            }}
+                          >
+                            <Gavel size={14} style={{ flexShrink: 0 }} />
+                            <span>
+                              Dispute ongoing — payouts are frozen awaiting{' '}
+                              <strong>Protocol Arbiter Council</strong>{' '}
+                              resolution.
+                            </span>
+                          </div>
                         )}
                       </div>
                     </div>
@@ -2820,6 +2863,126 @@ export function App() {
                   </>
                 );
               })()}
+            </div>
+          )}
+
+          {tab === 'admin-disputes' && owner.isPlatformAdmin && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+              <div className="notice-box">
+                <div>
+                  <strong>Protocol Arbiter Council:</strong> Community owners
+                  cannot rule on their own disputed markets. Issue a binding
+                  on-chain ruling below — overturning or cancelling
+                  automatically refunds the disputer&apos;s bond and broadcasts
+                  the final outcome to the community group.
+                </div>
+              </div>
+
+              {adminDisputes.length === 0 ? (
+                <div className="empty">
+                  No active dispute cases right now. All community markets are
+                  in good standing.
+                </div>
+              ) : (
+                <div className="grid">
+                  {adminDisputes.map((m) => (
+                    <div className="card" key={m.id}>
+                      <div className="badge-row">
+                        <span className="badge mono">#{m.shortId}</span>
+                        <span className="badge badge-no">DISPUTED</span>
+                        {m.communityName && (
+                          <span className="badge badge-info">
+                            {m.communityName}
+                          </span>
+                        )}
+                        {m.onchainPubkey && m.explorerUrl && (
+                          <a
+                            href={m.explorerUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="badge mono"
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 4,
+                              color: 'var(--accent)',
+                              textDecoration: 'none',
+                            }}
+                          >
+                            PDA {m.onchainPubkey.slice(0, 4)}...
+                            {m.onchainPubkey.slice(-4)}
+                            <ExternalLink size={10} />
+                          </a>
+                        )}
+                      </div>
+
+                      <div className="question">{m.question}</div>
+
+                      <div className="meta-row">
+                        <span>Vol ${m.totalVolume.toLocaleString()}</span>
+                        <span>Resolves {formatResolutionDate(m.closesAt)}</span>
+                      </div>
+
+                      <div
+                        style={{
+                          fontSize: 12,
+                          color: 'var(--warn)',
+                          background: 'var(--warn-bg)',
+                          border: '1px solid var(--warn-border)',
+                          borderRadius: 8,
+                          padding: '8px 10px',
+                        }}
+                      >
+                        Community Admin Proposed:{' '}
+                        <strong>
+                          {(m.proposedOutcome || 'N/A').toUpperCase()}
+                        </strong>
+                      </div>
+
+                      <div
+                        style={{
+                          fontSize: 12,
+                          color: 'var(--no)',
+                          background: 'var(--no-bg)',
+                          border: '1px solid var(--no-border)',
+                          borderRadius: 8,
+                          padding: '8px 10px',
+                        }}
+                      >
+                        <strong>Dispute Reason:</strong>{' '}
+                        {m.disputeReason || 'No reason provided'}
+                      </div>
+
+                      <div className="actions-row">
+                        <button
+                          className="btn btn-yes"
+                          onClick={() =>
+                            handleAdminRuleDispute(m.shortId, 'yes')
+                          }
+                        >
+                          Rule YES
+                        </button>
+                        <button
+                          className="btn btn-danger"
+                          onClick={() =>
+                            handleAdminRuleDispute(m.shortId, 'no')
+                          }
+                        >
+                          Rule NO
+                        </button>
+                        <button
+                          className="btn btn-warn"
+                          onClick={() =>
+                            handleAdminRuleDispute(m.shortId, 'cancel')
+                          }
+                        >
+                          Cancel &amp; Refund
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </main>

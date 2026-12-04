@@ -298,4 +298,14 @@ export const dashboardApi = {
       `/v1/admin/communities/${communityId}/moderate`,
       { status, reason },
     ),
+
+  adminListDisputes: () =>
+    apiRequest<MarketSummary[]>('GET', '/v1/admin/disputes'),
+
+  adminRuleDispute: (marketShortId: string, ruling: DisputeRuling) =>
+    apiRequest<MarketSummary>(
+      'POST',
+      `/v1/admin/disputes/${encodeURIComponent(marketShortId)}/rule`,
+      { ruling },
+    ),
 };

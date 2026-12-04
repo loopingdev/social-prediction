@@ -224,6 +224,13 @@ export interface ProtocolService {
     reason?: string;
   }): Promise<CommunityView>;
 
+  adminListDisputes(): Promise<MarketSummary[]>;
+
+  adminRuleDispute(params: {
+    marketIdOrShortId: string;
+    ruling: DisputeRuling;
+  }): Promise<MarketSummary>;
+
   // SaaS Community Owner Auth & Group Activation
   registerOwner(params: {
     email: string;

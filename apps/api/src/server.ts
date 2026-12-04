@@ -308,6 +308,25 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
     });
   });
 
+  app.get('/v1/admin/disputes', async (req) => {
+    requirePlatformAdmin(req);
+    return service.adminListDisputes();
+  });
+
+  app.post<{ Params: { id: string } }>(
+    '/v1/admin/disputes/:id/rule',
+    async (req) => {
+      requirePlatformAdmin(req);
+      const body = z
+        .object({ ruling: z.enum(['yes', 'no', 'cancel']) })
+        .parse(req.body);
+      return service.adminRuleDispute({
+        marketIdOrShortId: req.params.id,
+        ruling: body.ruling,
+      });
+    },
+  );
+
   app.post('/v1/admin/battles', async (req, reply) => {
     requirePlatformAdmin(req);
     const body = z

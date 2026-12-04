@@ -2045,4 +2045,48 @@ export class MemoryProtocolService implements ProtocolService {
       disputeBondUsdc: c.disputeBondUsdc,
     };
   }
+
+  async adminListDisputes(): Promise<MarketSummary[]> {
+    return [...this.communityMarkets.values()]
+      .filter((m) => m.status === 'disputed')
+      .map((m) => this.toCommunityMarketSummary(m));
+  }
+
+  async adminRuleDispute(params: {
+    marketIdOrShortId: string;
+    ruling: DisputeRuling;
+  }): Promise<MarketSummary> {
+    const commMarket = this.findCommunityMarket(params.marketIdOrShortId);
+    if (!commMarket) throw new ProtocolError(404, 'Community market not found');
+    if (commMarket.status !== 'disputed') {
+      throw new ProtocolError(400, 'Market is not currently disputed');
+    }
+
+    const overturned =
+      params.ruling === 'cancel' ||
+      params.ruling !== commMarket.proposedOutcome;
+    if (
+      overturned &&
+      commMarket.disputedByUserId &&
+      commMarket.disputeBondUsdc > 0
+    ) {
+      const disputer = this.users.get(commMarket.disputedByUserId);
+      if (disputer) {
+        disputer.balanceUsdc =
+          Math.round((disputer.balanceUsdc + commMarket.disputeBondUsdc) * 100) /
+          100;
+      }
+    }
+
+    if (params.ruling === 'cancel') {
+      commMarket.status = 'cancelled';
+      commMarket.outcome = null;
+    } else {
+      commMarket.status = 'resolved';
+      commMarket.outcome = params.ruling;
+      this.creditWinners(commMarket.id, params.ruling);
+    }
+
+    return this.toCommunityMarketSummary(commMarket);
+  }
 }
