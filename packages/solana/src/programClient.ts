@@ -29,7 +29,8 @@ export interface SolanaProgramClientConfig {
   rpcUrl: string;
   programId: string;
   usdcMint: string;
-  authorityKeypairPath: string;
+  authorityKeypairPath?: string;
+  authorityKeypairJson?: string;
   encryptionKeyHex: string;
   cluster?: 'devnet' | 'mainnet-beta' | 'testnet';
 }
@@ -101,10 +102,23 @@ export class SolanaProgramClient {
       config.cluster ??
       (config.rpcUrl.includes('mainnet') ? 'mainnet-beta' : 'devnet');
 
-    const raw = JSON.parse(
-      readFileSync(config.authorityKeypairPath, 'utf8'),
-    ) as number[];
-    this.authority = Keypair.fromSecretKey(Uint8Array.from(raw));
+    let rawSecret: number[];
+    if (config.authorityKeypairJson?.trim()) {
+      const trimmed = config.authorityKeypairJson.trim();
+      const jsonText = trimmed.startsWith('[')
+        ? trimmed
+        : Buffer.from(trimmed, 'base64').toString('utf8');
+      rawSecret = JSON.parse(jsonText) as number[];
+    } else if (config.authorityKeypairPath) {
+      rawSecret = JSON.parse(
+        readFileSync(config.authorityKeypairPath, 'utf8'),
+      ) as number[];
+    } else {
+      throw new Error(
+        'Either authorityKeypairJson or authorityKeypairPath is required for SolanaProgramClient',
+      );
+    }
+    this.authority = Keypair.fromSecretKey(Uint8Array.from(rawSecret));
   }
 
   public txExplorerUrl(signature: string): string {

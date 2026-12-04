@@ -26,6 +26,7 @@ export interface ApiConfig extends GovernanceConfig {
   solanaProgramId?: string;
   solanaUsdcMint?: string;
   solanaAuthorityKeypairPath?: string;
+  solanaAuthorityKeypairJson?: string;
 }
 
 const DEFAULT_DEV_ENCRYPTION_KEY =
@@ -60,6 +61,8 @@ export function loadConfig(): ApiConfig {
     solanaUsdcMint: process.env.SOLANA_USDC_MINT || undefined,
     solanaAuthorityKeypairPath:
       process.env.SOLANA_AUTHORITY_KEYPAIR_PATH || undefined,
+    solanaAuthorityKeypairJson:
+      process.env.SOLANA_AUTHORITY_KEYPAIR_JSON || undefined,
     proposalMinVotes:
       Number.isInteger(minVotes) && minVotes >= 1
         ? minVotes

@@ -8,7 +8,7 @@ import {
   ProtocolApiError,
 } from '@social-prediction/core';
 import dotenv from 'dotenv';
-import { Bot, type Context, InlineKeyboard } from 'grammy';
+import { Bot, type Context, InlineKeyboard, webhookCallback } from 'grammy';
 import {
   type MarketPagination,
   formatBattleCard,
@@ -19,18 +19,33 @@ import {
 dotenv.config({ path: resolve(process.cwd(), '../../.env') });
 dotenv.config();
 
+const isServerless = Boolean(
+  process.env.VERCEL || process.env.TELEGRAM_WEBHOOK_MODE === '1',
+);
+
 const token = process.env.TELEGRAM_BOT_TOKEN;
-if (!token) {
+if (!token && !isServerless) {
   console.error('[bot-telegram] TELEGRAM_BOT_TOKEN is required in .env');
   process.exit(1);
 }
 
+function resolveApiBaseUrl(): string {
+  if (process.env.API_BASE_URL) return process.env.API_BASE_URL;
+  if (process.env.PUBLIC_APP_URL) {
+    return `${process.env.PUBLIC_APP_URL.replace(/\/$/, '')}/api`;
+  }
+  if (process.env.VERCEL_URL) {
+    return `https://${process.env.VERCEL_URL}/api`;
+  }
+  return 'http://localhost:3001';
+}
+
 const api = new ProtocolApiClient(
-  process.env.API_BASE_URL || 'http://localhost:3001',
+  resolveApiBaseUrl(),
   process.env.API_INTERNAL_KEY || 'dev-internal-adapter-key-change-me',
 );
 
-const bot = new Bot(token);
+const bot = new Bot(token || '000000:placeholder-token-for-build');
 
 function truncateText(text: string, maxLen: number): string {
   const clean = text.trim();
@@ -145,6 +160,7 @@ function getUserQuickBet(telegramUserId: number | string): number {
 
 function setUserQuickBet(telegramUserId: number | string, amountUsdc: number) {
   userQuickBetUsdc.set(String(telegramUserId), amountUsdc);
+  if (isServerless) return;
   try {
     writeFileSync(
       PRESETS_FILE,
@@ -720,6 +736,8 @@ bot.command('faucet', async (ctx) => {
         parse_mode: 'HTML',
       });
 
+      if (isServerless) return;
+
       const interval = setInterval(async () => {
         const remSec = Math.ceil((unlockAt - Date.now()) / 1000);
         if (remSec <= 0) {
@@ -1145,6 +1163,7 @@ bot.on('callback_query:data', async (ctx) => {
             const sent = await ctx.reply(renderCooldown(initialRem), {
               parse_mode: 'HTML',
             });
+            if (isServerless) return;
             const interval = setInterval(async () => {
               const remSec = Math.ceil((unlockAt - Date.now()) / 1000);
               if (remSec <= 0) {
@@ -1697,9 +1716,15 @@ async function syncTelegramCommands() {
   }
 }
 
-bot.start({
-  onStart: async (info) => {
-    await syncTelegramCommands();
-    console.log(`[bot-telegram] Running as @${info.username} (Trader Mode)`);
-  },
-});
+export { bot, syncTelegramCommands };
+
+export const handleTelegramWebhook = webhookCallback(bot, 'http');
+
+if (!isServerless) {
+  bot.start({
+    onStart: async (info) => {
+      await syncTelegramCommands();
+      console.log(`[bot-telegram] Running as @${info.username} (Trader Mode)`);
+    },
+  });
+}

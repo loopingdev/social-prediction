@@ -259,6 +259,33 @@ pnpm test
 
 ---
 
+## Deploy 100% Free on Vercel (Zero VPS Required)
+
+The entire stack (**Web App** + **Fastify API** + **Telegram Bot Webhook**) deploys as a single Vercel project using [`vercel.json`](vercel.json), [`api/index.ts`](api/index.ts), and [`api/telegram/webhook.ts`](api/telegram/webhook.ts):
+
+1. **Import your GitHub repo into Vercel** (Vercel auto-detects `vercel.json`: builds all packages via `pnpm build` and serves `apps/web/dist`).
+2. **Add Environment Variables in Vercel → Project Settings → Environment Variables**:
+   - `DATABASE_URL` — your Neon Postgres connection string
+   - `API_INTERNAL_KEY` — any strong random secret
+   - `WALLET_ENCRYPTION_KEY` — 64-character hex string (32-byte AES-256-GCM key)
+   - `SOLANA_RPC_URL` — `https://api.devnet.solana.com`
+   - `SOLANA_PROGRAM_ID` — `5kyHMCBzPCukLVZ5p6CCbQFAtWNNoj4oY6U74LqB5wwQ`
+   - `SOLANA_USDC_MINT` — `EgFwejZD9YBLkMj74jyL6rNDVLbZortQw3n9BVGAzg69`
+   - `SOLANA_AUTHORITY_KEYPAIR_JSON` — paste the full JSON array `[12,34,...]` from your `authority.json` file
+   - `EXECUTION_MODE` — `simulated`
+   - `JUPITER_API_KEY` — *(optional)* your Jupiter API key
+   - `TELEGRAM_BOT_TOKEN` — your `@BotFather` token
+   - `PUBLIC_APP_URL` — your deployed Vercel URL (e.g. `https://your-app.vercel.app`)
+   - `PLATFORM_ADMIN_IDS` & `PROTOCOL_ARBITER_IDS` — your Telegram user ID(s)
+3. **Register the Telegram Webhook (1 click!)**:
+   After deploy finishes, open this URL once in your browser:
+   ```text
+   https://<your-app>.vercel.app/api/telegram/setup?key=<YOUR_API_INTERNAL_KEY>
+   ```
+   This registers `/api/telegram/webhook` with Telegram and syncs all scoped DM/group commands automatically! *(Note: stop any local `pnpm dev` bot first so local polling doesn't conflict with the webhook.)*
+
+---
+
 ## 5-Minute Judge Demo Walkthrough
 
 1. **Wallet & Faucet (Telegram DM)**: Open the bot → tap `/start` → click **`💧 Claim 1,000 Test USDC`** → click the **Solscan** link to verify real Devnet SPL Test-USDC minted to your managed wallet.

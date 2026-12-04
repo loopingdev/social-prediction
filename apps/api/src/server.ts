@@ -23,26 +23,108 @@ import { ZodError, z } from 'zod';
 import { type OwnerSessionPayload, verifyOwnerToken } from './auth.js';
 import { ProtocolError, type ProtocolService } from './store/types.js';
 
+export interface PgQueryPool {
+  query: (
+    sql: string,
+    params?: unknown[],
+  ) => Promise<{ rows: Record<string, unknown>[] }>;
+}
+
 export interface BuildServerOptions {
   service: ProtocolService;
   internalApiKey: string;
   logger?: boolean;
+  pool?: PgQueryPool;
 }
 
 export function buildServer(options: BuildServerOptions): FastifyInstance {
-  const { service, internalApiKey } = options;
+  const { service, internalApiKey, pool } = options;
   const app = Fastify({ logger: options.logger ?? false });
 
-  // Short-lived Telegram deep-link login sessions (5-minute TTL)
-  const tgLoginSessions = new Map<
-    string,
-    {
-      status: 'pending' | 'confirmed';
-      expiresAt: number;
-      owner?: { id: string; email: string; displayName: string };
-      token?: string;
+  // Short-lived Telegram deep-link login sessions (5-minute TTL).
+  // Persisted in Postgres when pool is provided (serverless-safe across Vercel instances),
+  // with an in-memory Map fallback for no-DB local dev mode.
+  interface TgLoginSession {
+    status: 'pending' | 'confirmed';
+    expiresAt: number;
+    owner?: { id: string; email: string; displayName: string };
+    token?: string;
+  }
+  const tgLoginSessions = new Map<string, TgLoginSession>();
+  let tgLoginTableReady = false;
+
+  async function ensureTgLoginTable(): Promise<void> {
+    if (!pool || tgLoginTableReady) return;
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS tg_login_sessions (
+        code TEXT PRIMARY KEY,
+        status TEXT NOT NULL DEFAULT 'pending',
+        expires_at BIGINT NOT NULL,
+        owner_json TEXT,
+        token TEXT
+      )
+    `);
+    tgLoginTableReady = true;
+  }
+
+  async function saveTgLoginSession(
+    code: string,
+    session: TgLoginSession,
+  ): Promise<void> {
+    if (!pool) {
+      tgLoginSessions.set(code, session);
+      return;
     }
-  >();
+    await ensureTgLoginTable();
+    await pool.query(
+      `INSERT INTO tg_login_sessions (code, status, expires_at, owner_json, token)
+       VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (code) DO UPDATE SET
+         status = EXCLUDED.status,
+         expires_at = EXCLUDED.expires_at,
+         owner_json = EXCLUDED.owner_json,
+         token = EXCLUDED.token`,
+      [
+        code,
+        session.status,
+        session.expiresAt,
+        session.owner ? JSON.stringify(session.owner) : null,
+        session.token ?? null,
+      ],
+    );
+  }
+
+  async function loadTgLoginSession(
+    code: string,
+  ): Promise<TgLoginSession | null> {
+    if (!pool) {
+      return tgLoginSessions.get(code) ?? null;
+    }
+    await ensureTgLoginTable();
+    const res = await pool.query(
+      `SELECT status, expires_at, owner_json, token FROM tg_login_sessions WHERE code = $1`,
+      [code],
+    );
+    const row = res.rows[0];
+    if (!row) return null;
+    return {
+      status: row.status === 'confirmed' ? 'confirmed' : 'pending',
+      expiresAt: Number(row.expires_at),
+      owner: row.owner_json
+        ? (JSON.parse(String(row.owner_json)) as TgLoginSession['owner'])
+        : undefined,
+      token: row.token ? String(row.token) : undefined,
+    };
+  }
+
+  async function deleteTgLoginSession(code: string): Promise<void> {
+    if (!pool) {
+      tgLoginSessions.delete(code);
+      return;
+    }
+    await ensureTgLoginTable();
+    await pool.query(`DELETE FROM tg_login_sessions WHERE code = $1`, [code]);
+  }
   let cachedBotUsername: string | null = process.env.TELEGRAM_BOT_USERNAME || null;
 
   async function resolveTelegramBotUsername(): Promise<string> {
@@ -187,7 +269,7 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
   app.post('/v1/auth/telegram/start', async () => {
     const code = randomBytes(4).toString('hex').toUpperCase();
     const expiresAt = Date.now() + 5 * 60 * 1000;
-    tgLoginSessions.set(code, { status: 'pending', expiresAt });
+    await saveTgLoginSession(code, { status: 'pending', expiresAt });
     const botUsername = await resolveTelegramBotUsername();
     return {
       code,
@@ -208,7 +290,7 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
       .parse(req.body);
 
     const normalized = body.code.trim().toUpperCase();
-    const session = tgLoginSessions.get(normalized);
+    const session = await loadTgLoginSession(normalized);
     if (!session || session.expiresAt < Date.now()) {
       throw new ProtocolError(400, 'Login code expired or invalid');
     }
@@ -219,9 +301,12 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
       displayName: body.displayName,
     });
 
-    session.status = 'confirmed';
-    session.owner = result.owner;
-    session.token = result.token;
+    await saveTgLoginSession(normalized, {
+      ...session,
+      status: 'confirmed',
+      owner: result.owner,
+      token: result.token,
+    });
 
     return { confirmed: true, displayName: result.owner.displayName };
   });
@@ -230,14 +315,14 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
     '/v1/auth/telegram/status/:code',
     async (req) => {
       const normalized = req.params.code.trim().toUpperCase();
-      const session = tgLoginSessions.get(normalized);
+      const session = await loadTgLoginSession(normalized);
       if (!session || session.expiresAt < Date.now()) {
-        tgLoginSessions.delete(normalized);
+        await deleteTgLoginSession(normalized);
         return { status: 'expired' };
       }
       if (session.status === 'confirmed' && session.token && session.owner) {
         const { owner, token } = session;
-        tgLoginSessions.delete(normalized);
+        await deleteTgLoginSession(normalized);
         return {
           status: 'confirmed',
           owner: { ...owner, isPlatformAdmin: isPlatformAdmin(owner) },
