@@ -67,12 +67,13 @@ We will use **Drizzle ORM** with Neon's pooled `DATABASE_URL` for application qu
 | `users` | `id (uuid)`, `display_name`, `managed_pubkey`, `encrypted_secret_key`, `external_pubkey`, `total_trades`, `win_count`, `created_at` |
 | `social_accounts` | `id`, `user_id (fk)`, `platform ('telegram' \| 'discord')`, `platform_user_id`, `handle`. Unique on `(platform, platform_user_id)`. |
 | `account_link_tokens` | `code (6-char)`, `user_id (fk)`, `expires_at`, `used_at`. Powers cross-platform account merging. |
-| `communities` | `id (uuid)`, `platform`, `platform_community_id`, `name`, `creation_policy ('admin_only' \| 'trusted' \| 'anyone')`, `created_at`. Unique on `(platform, platform_community_id)`. |
+| `communities` | `id (uuid)`, `platform`, `platform_community_id`, `name`, `owner_id`, `is_active`, `status`, `proposal_min_votes`, `challenge_window_hours`, `dispute_bond_usdc`, `treasury_pubkey`, `earned_fees_usdc`, `created_at` |
 | `community_members` | `community_id (fk)`, `user_id (fk)`, `role ('admin' \| 'trusted' \| 'member')`, `joined_at`. |
-| `markets` | `id (uuid)`, `onchain_pubkey`, `scope ('global' \| 'community')`, `community_id (nullable fk)`, `creator_user_id (fk)`, `question`, `yes_pool`, `no_pool`, `total_volume`, `status ('open' \| 'resolved' \| 'cancelled')`, `outcome ('yes' \| 'no' \| null)`, `closes_at`, `resolved_at` |
+| `markets` | `id (uuid)`, `short_id`, `onchain_pubkey`, `scope ('global' \| 'community')`, `community_id (nullable fk)`, `creator_user_id (fk)`, `question`, `image_url`, `yes_pool`, `no_pool`, `total_volume`, `status ('open' \| 'proposed' \| 'disputed' \| 'resolved' \| 'cancelled')`, `outcome`, `proposed_outcome`, `challenge_ends_at`, `dispute_reason`, `closes_at`, `resolved_at` |
+| `market_proposals` | `id`, `short_id`, `community_id`, `proposer_user_id`, `question`, `image_url`, `required_votes`, `closes_in_hours`, `status`, `graduated_market_id` |
 | `positions` | `id`, `market_id (fk)`, `user_id (fk)`, `community_id (fk)`, `side ('yes' \| 'no')`, `shares`, `cost_basis`, `claimed (bool)` |
-| `trades` | `id`, `market_id (fk)`, `user_id (fk)`, `community_id (fk)`, `side`, `amount_usdc`, `shares_out`, `price_after`, `tx_signature`, `created_at` |
-| `battles` | `id`, `title`, `description`, `status ('upcoming' \| 'active' \| 'completed')`, `starts_at`, `ends_at` |
+| `trades` | `id`, `market_id (fk)`, `user_id (fk)`, `community_id (fk)`, `side`, `amount_usdc`, `community_fee_usdc`, `platform_fee_usdc`, `shares_out`, `price_after`, `tx_signature`, `created_at` |
+| `battles` | `id`, `title`, `description`, `status ('upcoming' \| 'active' \| 'completed')`, `prize_pool_usdc`, `winner_community_id`, `reward_distributed_at`, `starts_at`, `ends_at` |
 | `battle_communities` | `battle_id (fk)`, `community_id (fk)`, `accuracy_score`, `total_volume`, `active_traders` |
 | `battle_markets` | `battle_id (fk)`, `market_id (fk)` |
 
@@ -108,10 +109,14 @@ Markets use a **Constant Product Market Maker (CPMM)** where $R_Y \cdot R_N = k$
   - `simulated`: Runs the identical AMM ledger in Postgres with deterministic mock signatures so local development and CI tests work offline without Devnet RPC rate limits.
 
 ### Anchor Program Instructions (`programs/prediction-market`)
-1. `initialize_market(market_id, question_hash, closes_at, initial_liquidity)` — Creates the Market PDA and USDC Vault PDA.
-2. `buy_shares(side, amount_usdc, min_shares_out)` — Transfers test USDC from user ATA to Market Vault, updates CPMM reserves, and updates the User Position PDA.
-3. `resolve_market(outcome)` — Authority/creator resolves the market after close.
-4. `claim_winnings()` — Transfers winning payout from Market Vault to the trader's ATA and marks the position claimed.
+1. `initialize_market(market_short_id, question_hash, closes_at, initial_liquidity, challenge_window_secs, dispute_bond_usdc)` — Creates the Market PDA and SPL USDC Vault PDA.
+2. `buy_shares(side, amount_usdc, min_shares_out)` — Transfers net SPL USDC (`98%`) into the Market Vault, updates CPMM reserves, and updates the User Position PDA. Batched atomically with `1%` Community Treasury + `1%` Platform Protocol SPL fee transfers.
+3. `propose_resolution(outcome)` — Starts the optimistic challenge window.
+4. `dispute_resolution()` — Escrows the trader's SPL dispute bond into the vault and freezes payouts.
+5. `finalize_market()` — Finalizes an uncontested market after the challenge window closes.
+6. `rule_dispute(ruling)` — Protocol Arbiter issues binding `YES`/`NO`/`Cancel` ruling and refunds the bond if overturned.
+7. `claim_winnings()` — Transfers winning payout (or 100% refund if cancelled) from the Market Vault to the trader's ATA.
+8. `register_community` / `create_battle` / `fund_prize_pool` / `settle_battle` — Community registry and Cross-Community Battle prize pool escrows.
 
 ---
 
