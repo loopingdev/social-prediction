@@ -2530,21 +2530,19 @@ export class PostgresProtocolService implements ProtocolService {
       .where(eq(trades.communityId, winnerId));
 
     const battleVolumeByUser = new Map<string, number>();
-    const allVolumeByUser = new Map<string, number>();
     for (const t of commTrades) {
-      allVolumeByUser.set(
-        t.userId,
-        (allVolumeByUser.get(t.userId) ?? 0) + t.amountUsdc,
-      );
-      if (battleMarketIdSet.size === 0 || battleMarketIdSet.has(t.marketId)) {
-        battleVolumeByUser.set(
-          t.userId,
-          (battleVolumeByUser.get(t.userId) ?? 0) + t.amountUsdc,
-        );
+      if (battleMarketIdSet.size > 0 && !battleMarketIdSet.has(t.marketId)) {
+        continue;
       }
+      battleVolumeByUser.set(
+        t.userId,
+        (battleVolumeByUser.get(t.userId) ?? 0) + t.amountUsdc,
+      );
     }
 
-    let weightingMode: 'winning_shares' | 'battle_volume' | 'equal' = 'equal';
+    // Strict eligibility: ONLY users in the winning community who traded on this battle's eligible markets
+    let weightingMode: 'winning_shares' | 'battle_volume' | 'equal' =
+      'battle_volume';
     let weightsByUser = new Map<string, number>();
 
     if (winningSharesByUser.size > 0) {
@@ -2553,18 +2551,6 @@ export class PostgresProtocolService implements ProtocolService {
     } else if (battleVolumeByUser.size > 0) {
       weightingMode = 'battle_volume';
       weightsByUser = battleVolumeByUser;
-    } else if (allVolumeByUser.size > 0) {
-      weightingMode = 'battle_volume';
-      weightsByUser = allVolumeByUser;
-    } else {
-      const members = await this.db
-        .select({ userId: communityMembers.userId })
-        .from(communityMembers)
-        .where(eq(communityMembers.communityId, winnerId));
-      for (const m of members) {
-        weightsByUser.set(m.userId, 1);
-      }
-      weightingMode = 'equal';
     }
 
     const recipientIds = [...weightsByUser.keys()];
