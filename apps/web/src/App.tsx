@@ -1,6 +1,7 @@
 import type {
   ActorContext,
   BattleView,
+  CommunityRevenueView,
   CommunityStatus,
   CommunityView,
   DashboardOwnerView,
@@ -8,6 +9,7 @@ import type {
   MarketCategory,
   MarketProposalView,
   MarketSummary,
+  PlatformRevenueView,
 } from '@social-prediction/core';
 import {
   AlertCircle,
@@ -123,6 +125,10 @@ export function App() {
   // Platform Admin state
   const [allCommunities, setAllCommunities] = useState<CommunityView[]>([]);
   const [adminDisputes, setAdminDisputes] = useState<MarketSummary[]>([]);
+  const [communityRevenue, setCommunityRevenue] =
+    useState<CommunityRevenueView | null>(null);
+  const [platformRevenue, setPlatformRevenue] =
+    useState<PlatformRevenueView | null>(null);
   const [adminCommFilter, setAdminCommFilter] = useState<'all' | 'telegram' | 'discord'>('all');
   const [adminCommSearch, setAdminCommSearch] = useState('');
   const [moderationModal, setModerationModal] = useState<{
@@ -162,6 +168,7 @@ export function App() {
   const [cfgMinVotes, setCfgMinVotes] = useState('10');
   const [cfgChallengeHours, setCfgChallengeHours] = useState('6');
   const [cfgDisputeBond, setCfgDisputeBond] = useState('25');
+  const [cfgTreasuryPubkey, setCfgTreasuryPubkey] = useState('');
 
   const showToast = useCallback(
     (msg: string, isError = false, explorerUrl?: string | null) => {
@@ -258,6 +265,7 @@ export function App() {
     setCfgMinVotes(String(selectedCommunity.proposalMinVotes ?? 10));
     setCfgChallengeHours(String(selectedCommunity.challengeWindowHours ?? 6));
     setCfgDisputeBond(String(selectedCommunity.disputeBondUsdc ?? 25));
+    setCfgTreasuryPubkey(selectedCommunity.treasuryPubkey ?? '');
   }, [selectedCommunity]);
 
   const adminActor: ActorContext | null = useMemo(() => {
@@ -298,17 +306,20 @@ export function App() {
     ) {
       setLoading(true);
       try {
-        const [allComms, bList, disputeList, mktList] = await Promise.all([
-          dashboardApi.listAllCommunities(),
-          dashboardApi.listBattles(),
-          dashboardApi.adminListDisputes().catch(() => []),
-          tab === 'admin'
-            ? dashboardApi.adminSearchMarkets({ limit: 12 }).catch(() => [])
-            : Promise.resolve([]),
-        ]);
+        const [allComms, bList, disputeList, platRev, mktList] =
+          await Promise.all([
+            dashboardApi.listAllCommunities(),
+            dashboardApi.listBattles(),
+            dashboardApi.adminListDisputes().catch(() => []),
+            dashboardApi.adminGetPlatformRevenue().catch(() => null),
+            tab === 'admin'
+              ? dashboardApi.adminSearchMarkets({ limit: 12 }).catch(() => [])
+              : Promise.resolve([]),
+          ]);
         setAllCommunities(allComms);
         setBattles(bList);
         setAdminDisputes(disputeList);
+        if (platRev) setPlatformRevenue(platRev);
         if (tab === 'admin' && mktList.length > 0) {
           setBattleMarketResults(mktList);
         }
@@ -341,13 +352,24 @@ export function App() {
         ]);
         setFeedMarkets(feed);
         setProposals(props);
+      } else if (tab === 'settings' && selectedCommunity) {
+        const rev = await dashboardApi
+          .getCommunityRevenue(selectedCommunity.id)
+          .catch(() => null);
+        setCommunityRevenue(rev);
       } else if (tab === 'battles') {
-        const [bList, lb] = await Promise.all([
+        const [bList, lb, rev] = await Promise.all([
           dashboardApi.listBattles(),
           dashboardApi.getLeaderboard(adminActor, 'community'),
+          selectedCommunity
+            ? dashboardApi
+                .getCommunityRevenue(selectedCommunity.id)
+                .catch(() => null)
+            : Promise.resolve(null),
         ]);
         setBattles(bList);
         setLeaderboard(lb.entries);
+        if (rev) setCommunityRevenue(rev);
       }
     } catch (err) {
       showToast(
@@ -419,6 +441,7 @@ export function App() {
           proposalMinVotes: Math.max(1, Math.round(Number(cfgMinVotes) || 10)),
           challengeWindowHours: Math.max(0, Number(cfgChallengeHours) || 0),
           disputeBondUsdc: Math.max(0, Number(cfgDisputeBond) || 0),
+          treasuryPubkey: cfgTreasuryPubkey.trim() || null,
         },
       );
       setCommunities((prev) =>
@@ -1909,14 +1932,72 @@ export function App() {
           )}
 
           {tab === 'settings' && selectedCommunity && (
-            <form
-              onSubmit={handleSaveSettings}
-              className="card"
-              style={{ maxWidth: 560 }}
-            >
-              <div className="section-heading" style={{ marginBottom: 4 }}>
-                <Settings size={14} /> Governance & Dispute Rules
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 20, maxWidth: 640 }}>
+              <div className="card">
+                <div className="section-heading" style={{ marginBottom: 4 }}>
+                  <Award size={14} /> Community Revenue Share (1% of Volume)
+                </div>
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+                    gap: 12,
+                  }}
+                >
+                  <div className="notice-box" style={{ gap: 2 }}>
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                      Community Earned (1%)
+                    </span>
+                    <strong
+                      className="tabular"
+                      style={{ fontSize: 20, color: 'var(--yes)' }}
+                    >
+                      $
+                      {(
+                        communityRevenue?.communityEarnedUsdc ??
+                        selectedCommunity.earnedFeesUsdc ??
+                        0
+                      ).toLocaleString('en-US', {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })}{' '}
+                      USDC
+                    </strong>
+                  </div>
+                  <div className="notice-box" style={{ gap: 2 }}>
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                      Group Volume
+                    </span>
+                    <strong className="tabular" style={{ fontSize: 20 }}>
+                      $
+                      {(communityRevenue?.totalVolumeUsdc ?? 0).toLocaleString(
+                        'en-US',
+                      )}
+                    </strong>
+                  </div>
+                  <div className="notice-box" style={{ gap: 2 }}>
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                      Total Trades
+                    </span>
+                    <strong className="tabular" style={{ fontSize: 20 }}>
+                      {(communityRevenue?.totalTrades ?? 0).toLocaleString(
+                        'en-US',
+                      )}
+                    </strong>
+                  </div>
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                  Every bet placed in <strong>{selectedCommunity.name}</strong>{' '}
+                  routes <strong>1%</strong> directly to your Community Treasury
+                  and <strong>1%</strong> to the Protocol Treasury (covering
+                  gasless Solana transactions).
+                </div>
               </div>
+
+              <form onSubmit={handleSaveSettings} className="card">
+                <div className="section-heading" style={{ marginBottom: 4 }}>
+                  <Settings size={14} /> Governance, Treasury &amp; Dispute Rules
+                </div>
               <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                 These settings apply only to{' '}
                 <strong>{selectedCommunity.name}</strong> and control
@@ -1986,16 +2067,90 @@ export function App() {
                 </span>
               </label>
 
+              <label
+                style={{ display: 'flex', flexDirection: 'column', gap: 6 }}
+              >
+                <span style={{ fontSize: 12, fontWeight: 600 }}>
+                  Community Treasury Wallet (Solana Address — receives 1% fee
+                  on-chain)
+                </span>
+                <input
+                  className="input mono"
+                  type="text"
+                  placeholder="Optional Solana address (leave blank to accrue in protocol escrow)"
+                  value={cfgTreasuryPubkey}
+                  onChange={(e) => setCfgTreasuryPubkey(e.target.value)}
+                />
+                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                  When set, your 1% SPL USDC trading fee streams automatically
+                  to this wallet on every trade in your group.
+                </span>
+              </label>
+
               <div className="actions-row">
                 <button type="submit" className="btn btn-primary">
                   Save Settings
                 </button>
               </div>
-            </form>
+              </form>
+            </div>
           )}
 
           {tab === 'admin-communities' && owner.isPlatformAdmin && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              {platformRevenue && (
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+                    gap: 12,
+                  }}
+                >
+                  <div className="card" style={{ gap: 4, padding: 14 }}>
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                      Protocol Revenue (1% Fee)
+                    </span>
+                    <strong
+                      className="tabular"
+                      style={{ fontSize: 22, color: 'var(--yes)' }}
+                    >
+                      $
+                      {platformRevenue.totalPlatformFeesUsdc.toLocaleString(
+                        'en-US',
+                        { minimumFractionDigits: 2, maximumFractionDigits: 2 },
+                      )}{' '}
+                      USDC
+                    </strong>
+                  </div>
+                  <div className="card" style={{ gap: 4, padding: 14 }}>
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                      Paid to Communities (1% Fee)
+                    </span>
+                    <strong
+                      className="tabular"
+                      style={{ fontSize: 22, color: 'var(--info)' }}
+                    >
+                      $
+                      {platformRevenue.totalCommunityFeesUsdc.toLocaleString(
+                        'en-US',
+                        { minimumFractionDigits: 2, maximumFractionDigits: 2 },
+                      )}{' '}
+                      USDC
+                    </strong>
+                  </div>
+                  <div className="card" style={{ gap: 4, padding: 14 }}>
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                      Total Protocol Volume
+                    </span>
+                    <strong className="tabular" style={{ fontSize: 22 }}>
+                      $
+                      {platformRevenue.totalVolumeUsdc.toLocaleString('en-US')}{' '}
+                      ({platformRevenue.totalTrades.toLocaleString('en-US')}{' '}
+                      trades)
+                    </strong>
+                  </div>
+                </div>
+              )}
               <div className="toolbar" style={{ marginBottom: 0 }}>
                 <div className="segmented">
                   {(['all', 'telegram', 'discord'] as const).map((plat) => (

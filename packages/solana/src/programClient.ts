@@ -368,6 +368,9 @@ export class SolanaProgramClient {
     side: MarketSide;
     amountUsdc: number;
     minSharesOutUsdc?: number;
+    communityFeeUsdc?: number;
+    communityTreasuryAddress?: string | null;
+    platformFeeUsdc?: number;
   }): Promise<OnchainTxResult> {
     const trader = decryptManagedWallet(
       params.traderEncryptedKey,
@@ -380,6 +383,57 @@ export class SolanaProgramClient {
     const minSharesAtomic = usdcToAtomic(params.minSharesOutUsdc ?? 0);
 
     const traderAta = await this.ensureUserWalletReady(trader.publicKey);
+
+    const instructions: TransactionInstruction[] = [];
+
+    // Atomic on-chain SPL USDC fee transfers (1% Community Owner + 1% Platform Protocol)
+    const commFee = params.communityFeeUsdc ?? 0;
+    const platFee = params.platformFeeUsdc ?? 0;
+    const authorityAta =
+      commFee > 0 || platFee > 0
+        ? await this.ensureUserWalletReady(this.authority.publicKey)
+        : null;
+
+    if (commFee > 0) {
+      let commDestAta = authorityAta!;
+      if (params.communityTreasuryAddress) {
+        try {
+          const commOwner = new PublicKey(params.communityTreasuryAddress);
+          const ata = await getOrCreateAssociatedTokenAccount(
+            this.connection,
+            this.authority,
+            this.usdcMint,
+            commOwner,
+            true,
+            'confirmed',
+          );
+          commDestAta = ata.address;
+        } catch {
+          // Fallback to authority fee escrow if custom treasury address is invalid
+        }
+      }
+      if (!commDestAta.equals(traderAta)) {
+        instructions.push(
+          createTransferInstruction(
+            traderAta,
+            commDestAta,
+            trader.publicKey,
+            usdcToAtomic(commFee),
+          ),
+        );
+      }
+    }
+
+    if (platFee > 0 && authorityAta && !authorityAta.equals(traderAta)) {
+      instructions.push(
+        createTransferInstruction(
+          traderAta,
+          authorityAta,
+          trader.publicKey,
+          usdcToAtomic(platFee),
+        ),
+      );
+    }
 
     const sideByte = Buffer.from([params.side === 'yes' ? 0 : 1]);
     const data = Buffer.concat([
@@ -402,8 +456,9 @@ export class SolanaProgramClient {
       ],
       data,
     });
+    instructions.push(ix);
 
-    return this.sendTx([ix], [this.authority, trader]);
+    return this.sendTx(instructions, [this.authority, trader]);
   }
 
   /**

@@ -118,6 +118,8 @@ export const communities = pgTable(
       .notNull()
       .default(6),
     disputeBondUsdc: doublePrecision('dispute_bond_usdc').notNull().default(25),
+    treasuryPubkey: varchar('treasury_pubkey', { length: 64 }),
+    earnedFeesUsdc: doublePrecision('earned_fees_usdc').notNull().default(0),
     creationPolicy: creationPolicyEnum('creation_policy')
       .notNull()
       .default('anyone'),
@@ -259,6 +261,8 @@ export const trades = pgTable(
     }),
     side: marketSideEnum('side').notNull(),
     amountUsdc: doublePrecision('amount_usdc').notNull(),
+    communityFeeUsdc: doublePrecision('community_fee_usdc').notNull().default(0),
+    platformFeeUsdc: doublePrecision('platform_fee_usdc').notNull().default(0),
     sharesOut: doublePrecision('shares_out').notNull(),
     priceAfter: doublePrecision('price_after').notNull(),
     txSignature: varchar('tx_signature', { length: 128 }).notNull(),

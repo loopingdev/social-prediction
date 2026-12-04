@@ -313,6 +313,11 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
     return service.adminListDisputes();
   });
 
+  app.get('/v1/admin/revenue', async (req) => {
+    requirePlatformAdmin(req);
+    return service.adminGetPlatformRevenue();
+  });
+
   app.post<{ Params: { id: string } }>(
     '/v1/admin/disputes/:id/rule',
     async (req) => {
@@ -453,12 +458,31 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
           proposalMinVotes: z.number().int().min(1).max(1000),
           challengeWindowHours: z.number().min(0).max(168),
           disputeBondUsdc: z.number().min(0).max(10_000),
+          treasuryPubkey: z
+            .string()
+            .trim()
+            .min(32)
+            .max(64)
+            .nullable()
+            .optional()
+            .or(z.literal('').transform(() => null)),
         })
         .parse(req.body);
       return service.updateCommunitySettings({
         ownerId: session.ownerId,
         communityId: req.params.id,
         ...body,
+      });
+    },
+  );
+
+  app.get<{ Params: { id: string } }>(
+    '/v1/owner/communities/:id/revenue',
+    async (req) => {
+      const session = requireOwner(req);
+      return service.getCommunityRevenue({
+        ownerId: session.ownerId,
+        communityId: req.params.id,
       });
     },
   );

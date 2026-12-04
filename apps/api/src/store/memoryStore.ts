@@ -4,12 +4,15 @@ import {
   type ApproveProposalResult,
   type BattleStatus,
   type BattleView,
+  type CommunityRevenueView,
   type CommunityRole,
   type CommunityStatus,
   type CommunityView,
   DEFAULT_CHALLENGE_WINDOW_HOURS,
+  DEFAULT_COMMUNITY_FEE_BPS,
   DEFAULT_DISPUTE_BOND_USDC,
   DEFAULT_INITIAL_LIQUIDITY,
+  DEFAULT_PLATFORM_FEE_BPS,
   DEFAULT_PROPOSAL_QUORUM,
   type DisputeRuling,
   type LeaderboardEntry,
@@ -18,12 +21,14 @@ import {
   type MarketSide,
   type MarketStatus,
   type MarketSummary,
+  type PlatformRevenueView,
   type PositionView,
   type ProposalStatus,
   type SocialPlatform,
   type TradeResult,
   type UserProfileView,
   calculateClaimablePayout,
+  computeTradeFees,
   getOdds,
   quoteBuy,
   rankBattleCommunities,
@@ -2025,6 +2030,7 @@ export class MemoryProtocolService implements ProtocolService {
     proposalMinVotes: number;
     challengeWindowHours: number;
     disputeBondUsdc: number;
+    treasuryPubkey?: string | null;
   }): Promise<CommunityView> {
     const c = this.findCommunityById(params.communityId);
     if (!c || c.ownerId !== params.ownerId) {
@@ -2043,6 +2049,46 @@ export class MemoryProtocolService implements ProtocolService {
       proposalMinVotes: c.proposalMinVotes,
       challengeWindowHours: c.challengeWindowHours,
       disputeBondUsdc: c.disputeBondUsdc,
+      treasuryPubkey: params.treasuryPubkey ?? null,
+    };
+  }
+
+  async getCommunityRevenue(params: {
+    ownerId: string;
+    communityId: string;
+  }): Promise<CommunityRevenueView> {
+    const c = this.findCommunityById(params.communityId);
+    if (!c || c.ownerId !== params.ownerId) {
+      throw new ProtocolError(404, 'Community not found for this owner');
+    }
+    const cTrades = this.trades.filter((t) => t.communityId === c.id);
+    const vol = cTrades.reduce((s, t) => s + t.amountUsdc, 0);
+    const fees = computeTradeFees(vol);
+    return {
+      communityId: c.id,
+      communityName: c.name,
+      platform: c.platform,
+      totalVolumeUsdc: Math.round(vol * 100) / 100,
+      totalTrades: cTrades.length,
+      communityFeeBps: DEFAULT_COMMUNITY_FEE_BPS,
+      platformFeeBps: DEFAULT_PLATFORM_FEE_BPS,
+      communityEarnedUsdc: Math.round(fees.communityFeeUsdc * 100) / 100,
+      platformEarnedUsdc: Math.round(fees.platformFeeUsdc * 100) / 100,
+      treasuryPubkey: null,
+    };
+  }
+
+  async adminGetPlatformRevenue(): Promise<PlatformRevenueView> {
+    const vol = this.trades.reduce((s, t) => s + t.amountUsdc, 0);
+    const totalFees = computeTradeFees(vol);
+    return {
+      totalVolumeUsdc: Math.round(vol * 100) / 100,
+      totalTrades: this.trades.length,
+      communityFeeBps: DEFAULT_COMMUNITY_FEE_BPS,
+      platformFeeBps: DEFAULT_PLATFORM_FEE_BPS,
+      totalPlatformFeesUsdc: Math.round(totalFees.platformFeeUsdc * 100) / 100,
+      totalCommunityFeesUsdc: Math.round(totalFees.communityFeeUsdc * 100) / 100,
+      byCommunity: [],
     };
   }
 

@@ -2,6 +2,7 @@ import type {
   ActorContext,
   ApproveProposalResult,
   BattleView,
+  CommunityRevenueView,
   CommunityStatus,
   CommunityView,
   DashboardOwnerView,
@@ -11,6 +12,7 @@ import type {
   MarketProposalView,
   MarketSide,
   MarketSummary,
+  PlatformRevenueView,
 } from '@social-prediction/core';
 
 const TOKEN_STORAGE_KEY = 'spp_owner_token';
@@ -125,6 +127,7 @@ export const dashboardApi = {
       proposalMinVotes: number;
       challengeWindowHours: number;
       disputeBondUsdc: number;
+      treasuryPubkey?: string | null;
     },
   ) =>
     apiRequest<CommunityView>(
@@ -132,6 +135,15 @@ export const dashboardApi = {
       `/v1/owner/communities/${communityId}/settings`,
       settings,
     ),
+
+  getCommunityRevenue: (communityId: string) =>
+    apiRequest<CommunityRevenueView>(
+      'GET',
+      `/v1/owner/communities/${communityId}/revenue`,
+    ),
+
+  adminGetPlatformRevenue: () =>
+    apiRequest<PlatformRevenueView>('GET', '/v1/admin/revenue'),
 
   // Markets & Curation
   listMarkets: (

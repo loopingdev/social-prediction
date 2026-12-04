@@ -3,11 +3,14 @@ import {
   type ActorContext,
   type ApproveProposalResult,
   type BattleView,
+  type CommunityRevenueView,
   type CommunityStatus,
   type CommunityView,
   DEFAULT_CHALLENGE_WINDOW_HOURS,
+  DEFAULT_COMMUNITY_FEE_BPS,
   DEFAULT_DISPUTE_BOND_USDC,
   DEFAULT_INITIAL_LIQUIDITY,
+  DEFAULT_PLATFORM_FEE_BPS,
   DEFAULT_PROPOSAL_QUORUM,
   type DisputeRuling,
   type LeaderboardEntry,
@@ -15,10 +18,12 @@ import {
   type MarketProposalView,
   type MarketSide,
   type MarketSummary,
+  type PlatformRevenueView,
   type PositionView,
   type TradeResult,
   type UserProfileView,
   calculateClaimablePayout,
+  computeTradeFees,
   getOdds,
   quoteBuy,
   rankBattleCommunities,
@@ -858,6 +863,8 @@ export class PostgresProtocolService implements ProtocolService {
       proposalMinVotes: c.proposalMinVotes,
       challengeWindowHours: c.challengeWindowHours,
       disputeBondUsdc: c.disputeBondUsdc,
+      treasuryPubkey: c.treasuryPubkey ?? null,
+      earnedFeesUsdc: Math.round((c.earnedFeesUsdc ?? 0) * 10000) / 10000,
     };
   }
 
@@ -1333,16 +1340,28 @@ export class PostgresProtocolService implements ProtocolService {
         );
       }
 
+      const fees = computeTradeFees(params.amountUsdc);
       const quote = quoteBuy(
         commRow.yesPool,
         commRow.noPool,
         params.side,
-        params.amountUsdc,
+        fees.netTradeUsdc,
       );
 
       let txSignature = `sim_comm_${randomBytes(16).toString('hex')}`;
       let explorerUrl: string | null = null;
       let onchainPubkey = commRow.onchainPubkey;
+
+      const feeCommunityId = community?.id ?? commRow.communityId;
+      let feeCommunityTreasury: string | null = community?.treasuryPubkey ?? null;
+      if (!feeCommunityTreasury && feeCommunityId && feeCommunityId !== community?.id) {
+        const [fc] = await this.db
+          .select({ treasuryPubkey: communities.treasuryPubkey })
+          .from(communities)
+          .where(eq(communities.id, feeCommunityId))
+          .limit(1);
+        feeCommunityTreasury = fc?.treasuryPubkey ?? null;
+      }
 
       if (this.solana) {
         if (!onchainPubkey) {
@@ -1362,8 +1381,11 @@ export class PostgresProtocolService implements ProtocolService {
           traderEncryptedKey: user.encryptedSecretKey,
           marketShortId: commRow.shortId,
           side: params.side,
-          amountUsdc: params.amountUsdc,
+          amountUsdc: fees.netTradeUsdc,
           minSharesOutUsdc: 0,
+          communityFeeUsdc: fees.communityFeeUsdc,
+          communityTreasuryAddress: feeCommunityTreasury,
+          platformFeeUsdc: fees.platformFeeUsdc,
         });
         txSignature = buyRes.signature;
         explorerUrl = buyRes.explorerUrl;
@@ -1428,14 +1450,25 @@ export class PostgresProtocolService implements ProtocolService {
         .values({
           marketId: commRow.id,
           userId: user.id,
-          communityId: community?.id ?? commRow.communityId,
+          communityId: feeCommunityId,
           side: params.side,
           amountUsdc: params.amountUsdc,
+          communityFeeUsdc: fees.communityFeeUsdc,
+          platformFeeUsdc: fees.platformFeeUsdc,
           sharesOut: quote.sharesOut,
           priceAfter: quote.effectivePrice,
           txSignature,
         })
         .returning();
+
+      if (feeCommunityId && fees.communityFeeUsdc > 0) {
+        await this.db
+          .update(communities)
+          .set({
+            earnedFeesUsdc: sql`${communities.earnedFeesUsdc} + ${fees.communityFeeUsdc}`,
+          })
+          .where(eq(communities.id, feeCommunityId));
+      }
 
       return {
         tradeId: tradeRow.id,
@@ -1480,11 +1513,12 @@ export class PostgresProtocolService implements ProtocolService {
       );
     }
 
+    const jupFees = computeTradeFees(params.amountUsdc);
     const exec = await this.jupiter.executeOrder({
       traderEncryptedKey: user.encryptedSecretKey,
       market: jupMarket,
       side: params.side,
-      amountUsdc: params.amountUsdc,
+      amountUsdc: useDevnetMirror ? jupFees.netTradeUsdc : params.amountUsdc,
     });
 
     let txSignature = exec.txSignature;
@@ -1518,8 +1552,11 @@ export class PostgresProtocolService implements ProtocolService {
         traderEncryptedKey: user.encryptedSecretKey,
         marketShortId: mirrorShortId,
         side: params.side,
-        amountUsdc: params.amountUsdc,
+        amountUsdc: jupFees.netTradeUsdc,
         minSharesOutUsdc: 0,
+        communityFeeUsdc: jupFees.communityFeeUsdc,
+        communityTreasuryAddress: community?.treasuryPubkey ?? null,
+        platformFeeUsdc: jupFees.platformFeeUsdc,
       });
       txSignature = buyRes.signature;
       explorerUrl = buyRes.explorerUrl;
@@ -1580,11 +1617,22 @@ export class PostgresProtocolService implements ProtocolService {
         communityId: community?.id ?? null,
         side: params.side,
         amountUsdc: params.amountUsdc,
+        communityFeeUsdc: jupFees.communityFeeUsdc,
+        platformFeeUsdc: jupFees.platformFeeUsdc,
         sharesOut: exec.sharesOut,
         priceAfter: exec.effectivePrice,
         txSignature,
       })
       .returning();
+
+    if (community && jupFees.communityFeeUsdc > 0) {
+      await this.db
+        .update(communities)
+        .set({
+          earnedFeesUsdc: sql`${communities.earnedFeesUsdc} + ${jupFees.communityFeeUsdc}`,
+        })
+        .where(eq(communities.id, community.id));
+    }
 
     return {
       tradeId: tradeRow.id,
@@ -3195,13 +3243,20 @@ export class PostgresProtocolService implements ProtocolService {
     proposalMinVotes: number;
     challengeWindowHours: number;
     disputeBondUsdc: number;
+    treasuryPubkey?: string | null;
   }): Promise<CommunityView> {
+    if (params.treasuryPubkey && !isValidSolanaAddress(params.treasuryPubkey)) {
+      throw new ProtocolError(400, 'Invalid Solana treasury wallet address');
+    }
     const [updated] = await this.db
       .update(communities)
       .set({
         proposalMinVotes: params.proposalMinVotes,
         challengeWindowHours: params.challengeWindowHours,
         disputeBondUsdc: params.disputeBondUsdc,
+        ...(params.treasuryPubkey !== undefined
+          ? { treasuryPubkey: params.treasuryPubkey }
+          : {}),
       })
       .where(
         and(
@@ -3215,16 +3270,94 @@ export class PostgresProtocolService implements ProtocolService {
       throw new ProtocolError(404, 'Community not found for this owner');
     }
 
+    return this.toCommunityView(updated);
+  }
+
+  async getCommunityRevenue(params: {
+    ownerId: string;
+    communityId: string;
+  }): Promise<CommunityRevenueView> {
+    const [comm] = await this.db
+      .select()
+      .from(communities)
+      .where(
+        and(
+          eq(communities.id, params.communityId),
+          eq(communities.ownerId, params.ownerId),
+        ),
+      )
+      .limit(1);
+    if (!comm) {
+      throw new ProtocolError(404, 'Community not found for this owner');
+    }
+
+    const [agg] = await this.db
+      .select({
+        totalVolume: sql<number>`coalesce(sum(${trades.amountUsdc}), 0)::float8`,
+        totalTrades: sql<number>`count(*)::int`,
+        commFees: sql<number>`coalesce(sum(${trades.communityFeeUsdc}), 0)::float8`,
+        platFees: sql<number>`coalesce(sum(${trades.platformFeeUsdc}), 0)::float8`,
+      })
+      .from(trades)
+      .where(eq(trades.communityId, comm.id));
+
     return {
-      id: updated.id,
-      platform: updated.platform,
-      platformCommunityId: updated.platformCommunityId,
-      name: updated.name,
-      ownerId: updated.ownerId,
-      isActive: updated.isActive,
-      proposalMinVotes: updated.proposalMinVotes,
-      challengeWindowHours: updated.challengeWindowHours,
-      disputeBondUsdc: updated.disputeBondUsdc,
+      communityId: comm.id,
+      communityName: comm.name,
+      platform: comm.platform,
+      totalVolumeUsdc: Math.round((agg?.totalVolume ?? 0) * 100) / 100,
+      totalTrades: agg?.totalTrades ?? 0,
+      communityFeeBps: DEFAULT_COMMUNITY_FEE_BPS,
+      platformFeeBps: DEFAULT_PLATFORM_FEE_BPS,
+      communityEarnedUsdc: Math.round((agg?.commFees ?? 0) * 100) / 100,
+      platformEarnedUsdc: Math.round((agg?.platFees ?? 0) * 100) / 100,
+      treasuryPubkey: comm.treasuryPubkey ?? null,
+    };
+  }
+
+  async adminGetPlatformRevenue(): Promise<PlatformRevenueView> {
+    const [totals] = await this.db
+      .select({
+        totalVolume: sql<number>`coalesce(sum(${trades.amountUsdc}), 0)::float8`,
+        totalTrades: sql<number>`count(*)::int`,
+        commFees: sql<number>`coalesce(sum(${trades.communityFeeUsdc}), 0)::float8`,
+        platFees: sql<number>`coalesce(sum(${trades.platformFeeUsdc}), 0)::float8`,
+      })
+      .from(trades);
+
+    const perComm = await this.db
+      .select({
+        communityId: communities.id,
+        communityName: communities.name,
+        platform: communities.platform,
+        volumeUsdc: sql<number>`coalesce(sum(${trades.amountUsdc}), 0)::float8`,
+        trades: sql<number>`count(${trades.id})::int`,
+        communityFeesUsdc: sql<number>`coalesce(sum(${trades.communityFeeUsdc}), 0)::float8`,
+        platformFeesUsdc: sql<number>`coalesce(sum(${trades.platformFeeUsdc}), 0)::float8`,
+      })
+      .from(communities)
+      .leftJoin(trades, eq(trades.communityId, communities.id))
+      .groupBy(communities.id, communities.name, communities.platform);
+
+    return {
+      totalVolumeUsdc: Math.round((totals?.totalVolume ?? 0) * 100) / 100,
+      totalTrades: totals?.totalTrades ?? 0,
+      communityFeeBps: DEFAULT_COMMUNITY_FEE_BPS,
+      platformFeeBps: DEFAULT_PLATFORM_FEE_BPS,
+      totalPlatformFeesUsdc: Math.round((totals?.platFees ?? 0) * 100) / 100,
+      totalCommunityFeesUsdc: Math.round((totals?.commFees ?? 0) * 100) / 100,
+      byCommunity: perComm
+        .filter((r) => r.trades > 0)
+        .map((r) => ({
+          communityId: r.communityId,
+          communityName: r.communityName,
+          platform: r.platform,
+          volumeUsdc: Math.round(r.volumeUsdc * 100) / 100,
+          trades: r.trades,
+          communityFeesUsdc: Math.round(r.communityFeesUsdc * 100) / 100,
+          platformFeesUsdc: Math.round(r.platformFeesUsdc * 100) / 100,
+        }))
+        .sort((a, b) => b.volumeUsdc - a.volumeUsdc),
     };
   }
 }

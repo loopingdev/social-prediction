@@ -2,6 +2,7 @@ import type {
   ActorContext,
   ApproveProposalResult,
   BattleView,
+  CommunityRevenueView,
   CommunityStatus,
   CommunityView,
   DashboardOwnerView,
@@ -11,6 +12,7 @@ import type {
   MarketProposalView,
   MarketSide,
   MarketSummary,
+  PlatformRevenueView,
   PositionView,
   SocialPlatform,
   TradeResult,
@@ -277,5 +279,13 @@ export interface ProtocolService {
     proposalMinVotes: number;
     challengeWindowHours: number;
     disputeBondUsdc: number;
+    treasuryPubkey?: string | null;
   }): Promise<CommunityView>;
+
+  getCommunityRevenue(params: {
+    ownerId: string;
+    communityId: string;
+  }): Promise<CommunityRevenueView>;
+
+  adminGetPlatformRevenue(): Promise<PlatformRevenueView>;
 }

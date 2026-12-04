@@ -181,6 +181,39 @@ export interface CommunityView {
   proposalMinVotes?: number;
   challengeWindowHours?: number;
   disputeBondUsdc?: number;
+  treasuryPubkey?: string | null;
+  earnedFeesUsdc?: number;
+}
+
+export interface CommunityRevenueView {
+  communityId: string;
+  communityName: string;
+  platform: SocialPlatform;
+  totalVolumeUsdc: number;
+  totalTrades: number;
+  communityFeeBps: number;
+  platformFeeBps: number;
+  communityEarnedUsdc: number;
+  platformEarnedUsdc: number;
+  treasuryPubkey: string | null;
+}
+
+export interface PlatformRevenueView {
+  totalVolumeUsdc: number;
+  totalTrades: number;
+  communityFeeBps: number;
+  platformFeeBps: number;
+  totalPlatformFeesUsdc: number;
+  totalCommunityFeesUsdc: number;
+  byCommunity: Array<{
+    communityId: string;
+    communityName: string;
+    platform: SocialPlatform;
+    volumeUsdc: number;
+    trades: number;
+    communityFeesUsdc: number;
+    platformFeesUsdc: number;
+  }>;
 }
 
 export interface BattleStanding {

@@ -15,6 +15,42 @@ export interface TradeQuote {
 export const DEFAULT_INITIAL_LIQUIDITY = 100; // 100 YES / 100 NO virtual seed -> 50/50 odds
 export const MIN_TRADE_USDC = 1;
 export const MAX_TRADE_USDC = 10_000;
+export const DEFAULT_COMMUNITY_FEE_BPS = 100; // 1.00% to Community Owner treasury
+export const DEFAULT_PLATFORM_FEE_BPS = 100; // 1.00% to Platform Protocol treasury
+
+export interface TradeFeeBreakdown {
+  grossUsdc: number;
+  communityFeeUsdc: number;
+  platformFeeUsdc: number;
+  totalFeeUsdc: number;
+  netTradeUsdc: number;
+  communityFeeBps: number;
+  platformFeeBps: number;
+}
+
+export function computeTradeFees(
+  grossUsdc: number,
+  communityFeeBps = DEFAULT_COMMUNITY_FEE_BPS,
+  platformFeeBps = DEFAULT_PLATFORM_FEE_BPS,
+): TradeFeeBreakdown {
+  const communityFeeUsdc =
+    Math.round(grossUsdc * (communityFeeBps / 10_000) * 10000) / 10000;
+  const platformFeeUsdc =
+    Math.round(grossUsdc * (platformFeeBps / 10_000) * 10000) / 10000;
+  const totalFeeUsdc =
+    Math.round((communityFeeUsdc + platformFeeUsdc) * 10000) / 10000;
+  const netTradeUsdc =
+    Math.round(Math.max(0.01, grossUsdc - totalFeeUsdc) * 10000) / 10000;
+  return {
+    grossUsdc,
+    communityFeeUsdc,
+    platformFeeUsdc,
+    totalFeeUsdc,
+    netTradeUsdc,
+    communityFeeBps,
+    platformFeeBps,
+  };
+}
 
 function round(value: number, decimals = 6): number {
   const factor = 10 ** decimals;
