@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import {
   type ActorContext,
   type MarketSummary,
+  type PositionView,
   ProtocolApiClient,
   ProtocolApiError,
 } from '@social-prediction/core';
@@ -30,6 +31,94 @@ const api = new ProtocolApiClient(
 );
 
 const bot = new Bot(token);
+
+function truncateText(text: string, maxLen: number): string {
+  const clean = text.trim();
+  if (clean.length <= maxLen) return clean;
+  return `${clean.slice(0, maxLen - 1).trimEnd()}…`;
+}
+
+function buildPortfolioView(balanceUsdc: number, positions: PositionView[]): {
+  text: string;
+  keyboard?: InlineKeyboard;
+} {
+  const rankPosition = (p: PositionView) => {
+    if (!p.claimed && p.claimablePayout > 0) return 0; // Claimable first
+    if (p.status === 'open' || p.status === 'proposed' || p.status === 'disputed')
+      return 1; // Active positions next
+    return 2; // Settled / claimed history last
+  };
+  const sorted = [...positions].sort((a, b) => rankPosition(a) - rankPosition(b));
+  const shown = sorted.slice(0, 12);
+
+  const lines = [
+    `💼 <b>Portfolio</b> — Balance: <b>$${balanceUsdc.toLocaleString('en-US')} USDC</b>`,
+    ``,
+  ];
+
+  shown.forEach((p, idx) => {
+    const title = escapeHtml(
+      truncateText(p.question || `Market #${p.marketShortId}`, 74),
+    );
+    const sideBadge = p.side === 'yes' ? '✅ YES' : '❌ NO';
+    let statusBadge = '🟢 Open';
+    if (p.claimed) {
+      statusBadge = '✅ Claimed';
+    } else if (p.claimablePayout > 0) {
+      statusBadge = `💸 Claimable: $${p.claimablePayout.toLocaleString('en-US')}`;
+    } else if (p.status === 'resolved') {
+      statusBadge = '🏁 Lost';
+    } else if (p.status === 'cancelled') {
+      statusBadge = '🚫 Cancelled';
+    } else if (p.status === 'disputed') {
+      statusBadge = '⚖️ Disputed';
+    } else if (p.status === 'proposed') {
+      statusBadge = '⏳ Proposed';
+    }
+
+    const valueStr =
+      p.status === 'open' || p.status === 'proposed' || p.status === 'disputed'
+        ? `$${p.estimatedValue.toLocaleString('en-US')} est.`
+        : `$${p.costBasis.toLocaleString('en-US')} bet`;
+
+    lines.push(
+      `<b>${idx + 1}. ${title}</b>\n   ${sideBadge} · ${p.shares} shares (${valueStr}) · ${statusBadge}`,
+    );
+  });
+
+  if (sorted.length > shown.length) {
+    lines.push(
+      `\n<i>…and ${sorted.length - shown.length} older settled position${sorted.length - shown.length === 1 ? '' : 's'}.</i>`,
+    );
+  }
+
+  const claimableMarkets = Array.from(
+    new Map(
+      sorted
+        .filter((p) => !p.claimed && p.claimablePayout > 0)
+        .map((p) => [
+          p.marketShortId,
+          { payout: p.claimablePayout, question: p.question },
+        ]),
+    ).entries(),
+  );
+
+  let keyboard: InlineKeyboard | undefined;
+  if (claimableMarkets.length > 0) {
+    keyboard = new InlineKeyboard();
+    for (const [shortId, info] of claimableMarkets.slice(0, 6)) {
+      const shortQ = truncateText(info.question || `#${shortId}`, 26);
+      keyboard
+        .text(
+          `💸 Claim $${info.payout.toLocaleString('en-US')} · ${shortQ}`,
+          `claim:${shortId}`,
+        )
+        .row();
+    }
+  }
+
+  return { text: lines.join('\n\n').replace('\n\n\n', '\n\n'), keyboard };
+}
 
 // Per-user customizable Quick Bet size (persisted to disk so it survives restarts)
 const DEFAULT_QUICK_BET_USDC = 10;
@@ -779,40 +868,10 @@ bot.command('portfolio', async (ctx) => {
       return;
     }
 
-    const lines = [
-      `💼 <b>Portfolio</b> — Balance: <b>$${profile.balanceUsdc.toLocaleString('en-US')} USDC</b>`,
-      ``,
-      ...positions.map((p) => {
-        const badge = p.side === 'yes' ? '✅ YES' : '❌ NO';
-        const claimTag = p.claimed
-          ? ' · ✅ Claimed'
-          : p.claimablePayout > 0
-            ? ` · 💸 Claimable: $${p.claimablePayout.toLocaleString('en-US')}`
-            : '';
-        return `• <code>#${p.marketShortId}</code> ${badge} — ${p.shares} shares ($${p.estimatedValue.toLocaleString('en-US')} est.)${claimTag}`;
-      }),
-    ];
-
-    const claimableMarkets = Array.from(
-      new Map(
-        positions
-          .filter((p) => !p.claimed && p.claimablePayout > 0)
-          .map((p) => [p.marketShortId, p.claimablePayout]),
-      ).entries(),
-    );
-    const portfolioKb = new InlineKeyboard();
-    for (const [shortId, payout] of claimableMarkets.slice(0, 6)) {
-      portfolioKb
-        .text(
-          `💸 Claim #${shortId} ($${payout.toLocaleString('en-US')})`,
-          `claim:${shortId}`,
-        )
-        .row();
-    }
-
-    await ctx.reply(lines.join('\n'), {
+    const { text, keyboard } = buildPortfolioView(profile.balanceUsdc, positions);
+    await ctx.reply(text, {
       parse_mode: 'HTML',
-      ...(claimableMarkets.length > 0 ? { reply_markup: portfolioKb } : {}),
+      ...(keyboard ? { reply_markup: keyboard } : {}),
     });
   } catch (err) {
     await handleError(ctx, err);
@@ -1162,38 +1221,13 @@ bot.on('callback_query:data', async (ctx) => {
           );
           return;
         }
-        const lines = [
-          `💼 <b>Portfolio</b> — Balance: <b>$${profile.balanceUsdc.toLocaleString('en-US')} USDC</b>`,
-          ``,
-          ...positions.map((p) => {
-            const badge = p.side === 'yes' ? '✅ YES' : '❌ NO';
-            const claimTag = p.claimed
-              ? ' · ✅ Claimed'
-              : p.claimablePayout > 0
-                ? ` · 💸 Claimable: $${p.claimablePayout.toLocaleString('en-US')}`
-                : '';
-            return `• <code>#${p.marketShortId}</code> ${badge} — ${p.shares} shares ($${p.estimatedValue.toLocaleString('en-US')} est.)${claimTag}`;
-          }),
-        ];
-        const claimableMarkets = Array.from(
-          new Map(
-            positions
-              .filter((p) => !p.claimed && p.claimablePayout > 0)
-              .map((p) => [p.marketShortId, p.claimablePayout]),
-          ).entries(),
+        const { text, keyboard } = buildPortfolioView(
+          profile.balanceUsdc,
+          positions,
         );
-        const portfolioKb = new InlineKeyboard();
-        for (const [shortId, payout] of claimableMarkets.slice(0, 6)) {
-          portfolioKb
-            .text(
-              `💸 Claim #${shortId} ($${payout.toLocaleString('en-US')})`,
-              `claim:${shortId}`,
-            )
-            .row();
-        }
-        await ctx.reply(lines.join('\n'), {
+        await ctx.reply(text, {
           parse_mode: 'HTML',
-          ...(claimableMarkets.length > 0 ? { reply_markup: portfolioKb } : {}),
+          ...(keyboard ? { reply_markup: keyboard } : {}),
         });
         return;
       }

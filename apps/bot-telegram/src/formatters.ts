@@ -44,7 +44,7 @@ export function formatMarketCard(
   const header =
     market.source === 'community'
       ? `🏘️ <b>${escapeHtml(market.communityName || 'Community')} Market</b>`
-      : `${market.curated ? '⭐ ' : ''}🪐 <b>Jupiter · ${escapeHtml(market.category.toUpperCase())}</b>`;
+      : `${market.curated ? '⭐ ' : ''}🌐 <b>Global · ${escapeHtml(market.category.toUpperCase())}</b>`;
 
   let statusLine = '';
   if (market.status === 'proposed') {
@@ -79,7 +79,7 @@ export function formatMarketCard(
     !market.question.toLowerCase().includes(market.eventTitle.toLowerCase());
 
   return [
-    `${header} · <code>#${market.shortId}</code>`,
+    header,
     showEventLine ? `<i>${escapeHtml(market.eventTitle)}</i>` : '',
     ``,
     `<b>${escapeHtml(market.question)}</b>`,
@@ -89,6 +89,7 @@ export function formatMarketCard(
     ``,
     `💰 Volume: <b>$${market.totalVolume.toLocaleString('en-US')}</b>`,
     `📅 Resolves: <b>${formatResolutionDate(market.closesAt)}</b>${statusLine}${pageLine}`,
+    `<i>ID: <code>#${market.shortId}</code></i>`,
   ]
     .filter((l, i) => l !== '' || i === 2 || i === 4 || i === 7)
     .join('\n');
@@ -157,7 +158,7 @@ export function formatBattleCard(battle: BattleView): string {
   if (battle.markets && battle.markets.length > 0) {
     lines.push(`📊 <b>Eligible Battle Markets:</b>`);
     for (const m of battle.markets.slice(0, 6)) {
-      lines.push(`• <code>#${m.shortId}</code> ${escapeHtml(m.question)}`);
+      lines.push(`• ${escapeHtml(m.question)}`);
     }
     lines.push(``);
   }

@@ -171,7 +171,7 @@ export class ResultNotifier {
 
     const tgText = [
       `📣 <b>PREDICTION MARKET RESULT</b>`,
-      `${market.source === 'jupiter' ? '🪐 Jupiter' : '🏘️ Community'} · <code>#${market.shortId}</code>`,
+      `${market.source === 'jupiter' ? '🌐 Global Market' : '🏘️ Community Market'}`,
       ``,
       `<b>${escapeHtml(market.question)}</b>`,
       ``,
@@ -179,7 +179,7 @@ export class ResultNotifier {
       `📅 Resolution Date: <b>${resolveDate}</b>`,
       `💰 Total Volume: <b>$${market.totalVolume.toLocaleString('en-US')}</b>${solscanHtml}`,
       ``,
-      `Check /portfolio to view your results or claim winnings!`,
+      `Check /portfolio to view your results or claim winnings! · <code>#${market.shortId}</code>`,
     ].join('\n');
 
     const tgMarkup =
@@ -296,7 +296,7 @@ export class ResultNotifier {
 
     const tgText = [
       `⏳ <b>RESOLUTION PROPOSED</b>`,
-      `🏘️ Community · <code>#${market.shortId}</code>`,
+      `🏘️ Community Market`,
       ``,
       `<b>${escapeHtml(market.question)}</b>`,
       ``,
@@ -408,14 +408,14 @@ export class ResultNotifier {
 
     const tgText = [
       `⚖️ <b>MARKET DISPUTED — PAYOUTS FROZEN</b>`,
-      `🏘️ Community · <code>#${market.shortId}</code>`,
+      `🏘️ Community Market`,
       ``,
       `<b>${escapeHtml(market.question)}</b>`,
       ``,
       `👤 Disputed by: <b>${escapeHtml(disputerLabel)}</b>`,
       `📝 Reason: <i>${escapeHtml(reason)}</i>${solscanHtml}`,
       ``,
-      `Escalated to Community Council / Protocol Arbiter for final ruling.`,
+      `Escalated to Protocol Arbiter Council for final ruling. · <code>#${market.shortId}</code>`,
     ].join('\n');
 
     const discordPayload: Record<string, unknown> = {
