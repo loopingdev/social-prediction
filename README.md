@@ -21,6 +21,95 @@
 
 ---
 
+## Product Walkthrough & Screenshots
+
+### A. Landing Homepage & Interactive Telegram Chat Demo
+
+#### 1. Homepage Hero & Live `/markets` Betting Simulator
+The landing page introduces the protocol's gasless Solana UX (`0 SOL` needed, `1% + 1%` atomic fee split, `100%` Solscan-verifiable) alongside an **interactive Telegram group chat simulator** where visitors can click `Quick Bet` and `Prev / Next` directly on live H2H odds cards.
+
+![Homepage Hero & Interactive /markets Chat Demo](docs/screenshots/homepage-hero.png)
+
+#### 2. In-Chat Demo: `/start` Onboarding & Devnet Test-USDC Faucet
+Shows how new users onboard in 1 tap inside Telegram: an AES-256-GCM encrypted Solana wallet is created automatically, and users claim `$1,000` Devnet Test-USDC with instant Solscan verification—no seed phrases or SOL gas required.
+
+![Telegram Chat Demo — /start & Faucet](docs/screenshots/homepage-chat-start.png)
+
+#### 3. In-Chat Demo: On-Chain Social Tipping (`/tip`)
+Demonstrates peer-to-peer SPL USDC tipping right inside group conversations (`/tip @username 10` or replying `/tip 10`), settling directly from wallet to wallet on Solana with a clickable Solscan receipt.
+
+![Telegram Chat Demo — On-Chain /tip](docs/screenshots/homepage-chat-tip.png)
+
+#### 4. In-Chat Demo: Cross-Community Battle Payout Broadcast
+Shows how settled Cross-Community Battles automatically announce the winning group, weighted accuracy score, Solscan payout links, and per-member USDC reward breakdown directly into the group chat.
+
+![Telegram Chat Demo — Battle Payout](docs/screenshots/homepage-chat-battle.png)
+
+#### 5. How It Works & Atomic `98% / 1% / 1%` Fee Split
+Visualizes the 4-step end-to-end flow (Connect Group → Curate & Propose → 1-Tap Gasless Bets → Optimistic Resolution & Battles) and the transparent on-chain SPL USDC fee split (`98%` Market Vault PDA, `1%` Community Owner Treasury, `1%` Platform Treasury).
+
+![How It Works & Atomic Fee Split](docs/screenshots/homepage-how-it-works.png)
+
+#### 6. Interactive FAQ & Live On-Chain Verification Links
+Answers the most common judge and community owner questions in an expandable accordion alongside direct Solscan links to the Anchor Program, Test-USDC Mint, and deployment transaction.
+
+![Homepage FAQ Section](docs/screenshots/homepage-faq.png)
+
+---
+
+### B. Community App — Workspace Menus (1-by-1)
+
+#### 1. Communities (Group Activation & Multi-Group Workspace)
+Community owners sign in with 1-click Telegram authentication, generate one-time activation codes (`/activate <CODE>`), connect multiple Telegram groups, and switch active communities from the bottom-left selector.
+
+![App — Communities](docs/screenshots/app-communities.png)
+
+#### 2. Curate Prediction Markets (Live Global Odds Directory)
+Browse and search real-time global prediction markets across Crypto, Esports, Sports, Politics, Economics, Tech, and Culture with hydrated H2H odds, volume, and 1-click **`Curate to Group`** buttons to publish them straight to the group's `/markets` feed.
+
+![App — Curate Prediction Markets](docs/screenshots/app-curate.png)
+
+#### 3. Feed & Proposals (Custom Community Markets + Active Feed)
+Create custom community prediction markets with optional image URLs and resolution dates, vote on member proposals to auto-graduate them onto Solana Devnet PDAs, and manage or pin active markets in the group's live feed.
+
+![App — Feed & Proposals](docs/screenshots/app-feed-proposals.png)
+
+#### 4. Resolution & Disputes (Optimistic Settlement Panel)
+Community owners propose outcomes (`YES` / `NO`) to start the optimistic challenge window or finalize uncontested markets on-chain with Solscan links. If a trader files a dispute, self-ruling is locked out and the owner sees a read-only banner while the Protocol Arbiter Council reviews the case.
+
+![App — Resolution & Disputes](docs/screenshots/app-disputes.png)
+
+#### 5. Battles & Rankings (Cross-Community Battles + Group Leaderboard)
+View active and completed Cross-Community Battles, inspect prize pools, win criteria, and eligible battle markets, click **`Enter Battle`** (auto-curating battle markets into the group's `/markets`), and track the community's trader leaderboard.
+
+![App — Battles & Rankings](docs/screenshots/app-battles.png)
+
+#### 6. Settings (1% Community Revenue Analytics, Governance & Treasury)
+Displays live **Community Revenue Share (1% of Volume)** analytics (earned USDC, group volume, total trades) alongside per-community governance controls: proposal approval quorum, resolution challenge window, anti-spam dispute bond, and the Community Owner's Solana treasury wallet address.
+
+![App — Settings & Revenue Share](docs/screenshots/app-settings.png)
+
+---
+
+### C. Platform Admin & Protocol Arbiter Council (1-by-1)
+
+#### 7. Platform Admin → All Communities
+Protocol-wide command center showing total **Platform Protocol Fees (1%)** and **Community Fees (1%)**, registered groups, active users, and administrative controls.
+
+![Platform Admin — All Communities](docs/screenshots/admin-communities.png)
+
+#### 8. Platform Admin → Battle Manager
+Launch new Cross-Community Battles with USDC prize pools, search and select eligible global markets by category/keyword, create custom cross-community battle markets (`#B...`), broadcast announcements to all groups, and trigger weighted on-chain settlement payouts.
+
+![Platform Admin — Battle Manager](docs/screenshots/admin-battles.png)
+
+#### 9. Platform Admin → Dispute Cases (Protocol Arbiter Council)
+Dedicated governance queue where authenticated Protocol Arbiters inspect disputed community markets, review the disputer's reason and escrowed bond, and execute binding on-chain rulings (**`Rule YES`**, **`Rule NO`**, or **`Cancel & Refund`**).
+
+![Platform Admin — Dispute Cases](docs/screenshots/admin-disputes.png)
+
+---
+
 ## Why This Belongs on Solana
 
 1. **Gasless Consumer UX**: Chat users never touch a seed phrase or buy SOL to start trading. On first interaction, the protocol creates an AES-256-GCM encrypted Solana wallet (exportable to Phantom/Solflare anytime), sponsors SOL gas & PDA rent via the platform authority wallet, and settles every trade on-chain in <1 second.
