@@ -1,12 +1,10 @@
 import {
   ArrowRight,
   Award,
-  BarChart3,
   CheckCircle2,
   Coins,
   ExternalLink,
   Gavel,
-  Layers,
   Play,
   Send,
   Shield,
@@ -137,7 +135,7 @@ export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
         <div className="landing-nav-inner">
           <div className="brand" style={{ padding: 0 }}>
             <div className="brand-mark">
-              <BarChart3 size={17} />
+              <img src="/logo.png" alt="Social Prediction Protocol" />
             </div>
             <div>
               <div className="brand-title">Social Prediction Protocol</div>
@@ -731,8 +729,13 @@ export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
 
       <footer className="landing-footer">
         <div className="landing-footer-inner">
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <Layers size={13} /> Social Prediction Protocol · Built on Solana
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <img
+              src="/logo.png"
+              alt="Social Prediction Protocol"
+              style={{ width: 18, height: 18, borderRadius: 4, display: 'block' }}
+            />{' '}
+            Social Prediction Protocol · Built on Solana
           </span>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 12 }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>

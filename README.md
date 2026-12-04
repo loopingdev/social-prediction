@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="apps/web/public/og-image.png" alt="Social Prediction Protocol — Prediction Markets Inside Your Group Chat on Solana" width="100%" />
+</p>
+
 # Social Prediction Protocol
 
 **Prediction Markets as a Social Layer on Solana** — trade live **Jupiter Prediction Markets** and **on-chain Community Markets** natively inside **Telegram** and **Discord**, powered by a gasless Solana Anchor program, atomic `1% + 1%` revenue sharing, Optimistic Resolution + Protocol Arbiter Council disputes, and Cross-Community Prediction Battles.

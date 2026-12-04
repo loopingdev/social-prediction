@@ -1,0 +1,22 @@
+{
+  "name": "Social Prediction Protocol",
+  "short_name": "Social Prediction",
+  "description": "Prediction markets inside your group chat — curate live odds, launch Cross-Community Battles, and settle on Solana in USDC.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0B0B0D",
+  "theme_color": "#0B0B0D",
+  "icons": [
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    },
+    {
+      "src": "/logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

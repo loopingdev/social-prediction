@@ -14,7 +14,6 @@ import type {
 import {
   AlertCircle,
   Ban,
-  BarChart3,
   Bookmark,
   CheckCircle2,
   Compass,
@@ -879,7 +878,7 @@ export function App() {
               >
                 <div className="brand" style={{ padding: 0 }}>
                   <div className="brand-mark">
-                    <BarChart3 size={16} />
+                    <img src="/logo.png" alt="Social Prediction Protocol" />
                   </div>
                   <div>
                     <div className="brand-title">Social Prediction</div>
@@ -960,7 +959,7 @@ export function App() {
       <aside className="sidebar">
         <div className="brand">
           <div className="brand-mark">
-            <BarChart3 size={16} />
+            <img src="/logo.png" alt="Social Prediction Protocol" />
           </div>
           <div>
             <div className="brand-title">Social Prediction</div>
