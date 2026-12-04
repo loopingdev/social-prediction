@@ -10,7 +10,6 @@ import {
   Play,
   Send,
   Shield,
-  Sparkles,
   Swords,
   Users,
   Zap,
@@ -175,7 +174,7 @@ export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
         <div className="landing-hero-copy">
           <div className="badge-row">
             <span className="badge badge-yes">
-              <Sparkles size={11} /> LIVE ON SOLANA DEVNET
+              <span className="live-dot" /> LIVE ON SOLANA DEVNET
             </span>
             <span className="badge">TELEGRAM NATIVE</span>
           </div>
