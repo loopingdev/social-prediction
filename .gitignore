@@ -9,3 +9,5 @@ test-ledger/
 coverage/
 programs/deployer-keypair.json
 programs/program-keypair.json
+.user-bet-presets.json
+apps/bot-telegram/.user-bet-presets.json

@@ -5,26 +5,27 @@
 
 ## 1. System Architecture
 
-The protocol separates **social presentation** from **market logic and settlement**. Telegram and Discord are thin, stateless adapters communicating with a single TypeScript API backed by **Lakebase Postgres (Neon)**, an optional **Redis / in-memory cache**, and a **Solana Devnet** settlement layer.
+The protocol separates **social presentation** from **market logic and settlement**. Telegram, Discord, and the multi-tenant SaaS Web Dashboard are thin adapters communicating with a single TypeScript API backed by **Lakebase Postgres (Neon)**, **Jupiter Prediction Markets (`https://api.jup.ag/prediction/v1`)**, and a live **Solana Devnet** Anchor program (`5kyHMCBzPCukLVZ5p6CCbQFAtWNNoj4oY6U74LqB5wwQ`).
 
 ```mermaid
 flowchart TD
-    TG["Telegram Adapter (grammY)"] --> GW["Protocol API (Fastify / TypeScript)"]
+    WEB["SaaS Web Dashboard (React / Vite)"] --> GW["Protocol API (Fastify / TypeScript)"]
+    TG["Telegram Adapter (grammY)"] --> GW
     DC["Discord Adapter (discord.js)"] --> GW
-    FUTURE["Future Adapters (Slack / WhatsApp / X)"] -.-> GW
 
-    GW --> ID["Identity & Wallet Layer"]
-    GW --> COMM["Community & Battle Engine"]
-    GW --> PRED["Prediction & AMM Engine"]
+    GW --> ID["Identity & Wallet Vault (AES-256-GCM)"]
+    GW --> COMM["Community, Governance & Battle Engine"]
+    GW --> PRED["Dual Market Engine (Jupiter H2H + Community CPMM)"]
 
     ID --> DB[("Lakebase Postgres (Neon)")]
     COMM --> DB
     PRED --> DB
-    GW --> CACHE[("Redis / In-Memory Cache")]
 
-    ID --> SOL["Solana Devnet Layer"]
+    PRED --> JUP["Jupiter Prediction API (v1)"]
+    ID --> SOL["Solana Devnet Client (@solana/web3.js + spl-token)"]
     PRED --> SOL
-    SOL --> ANCHOR["Anchor Program (prediction-market)"]
+    COMM --> SOL
+    SOL --> ANCHOR["Anchor Program 5kyHMC...5wwQ (Devnet)"]
 ```
 
 ### Key Architectural Principles
@@ -44,11 +45,12 @@ social-prediction/
 │   ├── db/                    # Drizzle ORM schema, Neon Postgres client, migrations
 │   └── solana/                # Managed wallet encryption, Devnet faucet, Anchor TS client
 ├── apps/
-│   ├── api/                   # Core Protocol HTTP API (Fastify) + Adapter Gateway
-│   ├── bot-telegram/          # Telegram Adapter (grammY: commands + inline keyboards)
+│   ├── api/                   # Core Protocol HTTP API (Fastify) + Adapter Gateway + Result Broadcaster
+│   ├── web/                   # Multi-Tenant SaaS Owner & Platform Admin Dashboard (React + Vite)
+│   ├── bot-telegram/          # Telegram Trader Bot (grammY: DM/Group scopes, /setbet, Custom $, 30s auto-destruct /export)
 │   └── bot-discord/           # Discord Adapter (discord.js: slash commands + embeds + buttons + modals)
 ├── programs/
-│   └── prediction-market/     # Solana Anchor program (Rust) for Devnet settlement
+│   └── prediction-market/     # Solana Anchor program (Rust) deployed on Devnet (5kyHMCBzPCukLVZ5p6CCbQFAtWNNoj4oY6U74LqB5wwQ)
 ├── package.json
 ├── pnpm-workspace.yaml
 └── .env.example
