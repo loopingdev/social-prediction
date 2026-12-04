@@ -182,6 +182,52 @@ pnpm test
 
 ---
 
+## Frequently Asked Questions (FAQ)
+
+<details open>
+<summary><strong>Do users need a Solana wallet or SOL for gas to start betting?</strong></summary>
+<br />
+No. On first interaction in Telegram, the protocol creates an AES-256-GCM encrypted Solana wallet automatically and sponsors SOL gas &amp; PDA rent via the platform authority wallet. Users can claim free Devnet Test-USDC via <code>/faucet</code> and export their private key to Phantom or Solflare anytime using <code>/export</code> (auto-destructs in 30 seconds).
+</details>
+
+<details>
+<summary><strong>How do communities earn revenue from their group chats?</strong></summary>
+<br />
+Every trade executes an atomic on-chain SPL USDC split inside a single Solana transaction: <strong>98%</strong> goes into the Market Vault PDA (backing winning shares), <strong>1%</strong> streams directly to the Community Owner's configured Solana treasury wallet, and <strong>1%</strong> goes to the Platform Treasury to cover SOL gas &amp; operations.
+</details>
+
+<details>
+<summary><strong>What prevents a community owner from rigging a custom market's resolution?</strong></summary>
+<br />
+Community markets use <strong>Optimistic Resolution + Dispute Bonds</strong>. When an owner proposes <code>YES</code> or <code>NO</code>, the bot announces it in the Telegram group with a challenge window and a 1-tap <code>⚠️ Dispute Outcome</code> button. Any position holder can post a USDC dispute bond to freeze payouts — locking out the community owner so only the independent <strong>Protocol Arbiter Council</strong> (<code>Platform Admin → Dispute Cases</code>) can issue a binding <code>Rule YES</code>, <code>Rule NO</code>, or <code>Cancel &amp; Refund</code> ruling.
+</details>
+
+<details>
+<summary><strong>How are Cross-Community Battle winners ranked and paid?</strong></summary>
+<br />
+Communities enter battles from the Web App, which automatically curates all eligible battle markets into their group's <code>/markets</code> feed. Communities are ranked by share-weighted prediction accuracy (%) on eligible markets (tie-breakers: volume → active traders). On settlement, the USDC prize pool is distributed via batched on-chain SPL transfers strictly to winning-community members who traded eligible battle markets, weighted by winning shares, with Solscan links posted in chat.
+</details>
+
+<details>
+<summary><strong>Can every bet, tip, and payout be verified on-chain?</strong></summary>
+<br />
+Yes. Every bet, <code>/tip</code>, <code>/faucet</code> mint, withdrawal, resolution proposal, dispute bond, Arbiter ruling, and battle payout includes a clickable <strong>Solscan</strong> transaction link directly in Telegram and the Web App.
+</details>
+
+<details>
+<summary><strong>Is this deployed on Solana Devnet or Mainnet?</strong></summary>
+<br />
+It is live on <strong>Solana Devnet</strong> (<code>5kyHMCBzPCukLVZ5p6CCbQFAtWNNoj4oY6U74LqB5wwQ</code>) with real Anchor PDAs and SPL Test-USDC (<code>EgFwejZD9YBLkMj74jyL6rNDVLbZortQw3n9BVGAzg69</code>) so judges and users can test the full lifecycle for free via <code>/faucet</code>. Mainnet deployment requires only switching <code>SOLANA_RPC_URL</code> and <code>SOLANA_USDC_MINT</code> to Circle USDC.
+</details>
+
+<details>
+<summary><strong>Which chat platforms are supported?</strong></summary>
+<br />
+<strong>Telegram</strong> is live today for DMs and group chats. <strong>Discord</strong> support is on our upcoming roadmap (with the <code>apps/bot-discord</code> scaffold and cross-platform <code>/link</code> wallet architecture already built).
+</details>
+
+---
+
 ## Roadmap & Upcoming Updates
 
 - **Discord Integration *(Next Release)***: Full Discord server support using our existing `apps/bot-discord` scaffold (slash commands, native Dispute Modals, `/tip`, and cross-platform `/link` wallet unification with Telegram).

@@ -2,6 +2,7 @@ import {
   ArrowRight,
   Award,
   CheckCircle2,
+  ChevronDown,
   Coins,
   ExternalLink,
   Gavel,
@@ -61,9 +62,41 @@ const SCENES: DemoScene[] = [
   },
 ];
 
+const FAQ_ITEMS: { q: string; a: string }[] = [
+  {
+    q: 'Do users need a Solana wallet or SOL for gas to start trading?',
+    a: 'No. On your first interaction in Telegram, the protocol creates an AES-256-GCM encrypted Solana wallet automatically and sponsors SOL gas & PDA rent via the platform authority. You can claim free Devnet Test-USDC with /faucet and export your private key to Phantom or Solflare anytime via /export (auto-destructs in 30s).',
+  },
+  {
+    q: 'How do communities earn revenue from their group chats?',
+    a: 'Every trade executes an atomic on-chain SPL USDC split in a single Solana transaction: 98% goes to the Market Vault PDA (backing winning shares), 1% streams directly to the Community Owner’s configured Solana treasury wallet, and 1% goes to the Platform Treasury to subsidize gasless transactions.',
+  },
+  {
+    q: 'What stops a community owner from rigging a custom market outcome?',
+    a: 'Every community market uses Optimistic Resolution + Dispute Bonds. When an owner proposes YES or NO, the bot announces it in the group with a challenge window and a 1-tap Dispute Outcome button. Any position holder can post a USDC dispute bond to freeze payouts — locking out the community owner so only the independent Protocol Arbiter Council can issue a binding YES, NO, or Cancel & Refund ruling.',
+  },
+  {
+    q: 'How do Cross-Community Battles and prize payouts work?',
+    a: 'Community owners join battles from the App, which automatically curates eligible battle markets into their group’s /markets feed. Groups are ranked by share-weighted prediction accuracy (%) on eligible markets (tie-breakers: volume → active traders). Upon settlement, the USDC prize pool is paid on-chain strictly to winning-community members who traded eligible battle markets, weighted by winning shares.',
+  },
+  {
+    q: 'Can every bet, tip, and payout be verified on-chain?',
+    a: 'Yes. Every bet, /tip, /faucet mint, withdrawal, resolution proposal, dispute bond, Arbiter ruling, and battle payout returns a clickable Solscan transaction link directly inside Telegram and the Web App.',
+  },
+  {
+    q: 'Is this running on Solana Devnet or Mainnet?',
+    a: 'It runs live on Solana Devnet with real Anchor PDAs and SPL Test-USDC so anyone can claim $1,000 Test-USDC via /faucet and test end-to-end with zero risk. Switching to Mainnet only requires updating SOLANA_RPC_URL and SOLANA_USDC_MINT to Circle USDC.',
+  },
+  {
+    q: 'Which chat platforms are supported?',
+    a: 'Telegram is live today for DMs and group chats. Discord support is on our upcoming roadmap, with cross-platform /link wallet unification already designed into the protocol.',
+  },
+];
+
 export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
   const [sceneIdx, setSceneIdx] = useState(1); // Start on the signature /markets betting scene
   const [autoPlay, setAutoPlay] = useState(true);
+  const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [simYesPct, setSimYesPct] = useState(75);
   const [simBetLog, setSimBetLog] = useState<string | null>(
     '✅ @0xElephant bought 13.3 MOUZ on #75600570 for $10',
@@ -148,6 +181,7 @@ export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
             <a href="#how-it-works">How It Works</a>
             <a href="#economics">Fee Split</a>
             <a href="#onchain">On-Chain</a>
+            <a href="#faq">FAQ</a>
           </nav>
 
           <div className="controls">
@@ -724,6 +758,44 @@ export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
               <ExternalLink size={12} />
             </a>
           </div>
+        </div>
+      </section>
+
+      {/* Frequently Asked Questions */}
+      <section className="landing-section" id="faq">
+        <div className="landing-section-head">
+          <div className="landing-eyebrow">FAQ</div>
+          <h2>Frequently Asked Questions</h2>
+          <p>
+            Everything you need to know about gasless wallets, community fee
+            sharing, dispute governance, and Solana Devnet verification.
+          </p>
+        </div>
+
+        <div className="landing-faq-list">
+          {FAQ_ITEMS.map((item, idx) => {
+            const isOpen = openFaq === idx;
+            return (
+              <div
+                key={item.q}
+                className={`faq-item ${isOpen ? 'open' : ''}`}
+              >
+                <button
+                  type="button"
+                  className="faq-trigger"
+                  aria-expanded={isOpen}
+                  onClick={() => setOpenFaq(isOpen ? null : idx)}
+                >
+                  <span>{item.q}</span>
+                  <ChevronDown
+                    size={16}
+                    className={`faq-chevron ${isOpen ? 'rotated' : ''}`}
+                  />
+                </button>
+                {isOpen && <div className="faq-answer">{item.a}</div>}
+              </div>
+            );
+          })}
         </div>
       </section>
 
