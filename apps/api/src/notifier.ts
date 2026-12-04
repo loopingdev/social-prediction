@@ -13,12 +13,135 @@ function escapeHtml(text: string): string {
     .replace(/>/g, '&gt;');
 }
 
+function formatUtcDate(iso?: string | null): string {
+  if (!iso) return 'TBA';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return 'TBA';
+  return (
+    d.toLocaleString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+      timeZone: 'UTC',
+    }) + ' UTC'
+  );
+}
+
 /**
- * Broadcasts a resolved/cancelled prediction market result to all Telegram groups
- * (or future Discord channels) that curated or hosted the market.
+ * Broadcasts prediction market proposals, disputes, results, and battle winners
+ * to all Telegram groups and Discord servers that curated or hosted the market.
  */
 export class ResultNotifier {
-  constructor(private readonly telegramBotToken?: string) {}
+  private readonly discordChannelCache = new Map<string, string>();
+
+  constructor(
+    private readonly telegramBotToken?: string,
+    private readonly discordBotToken?: string,
+  ) {}
+
+  private async resolveDiscordChannelId(
+    guildId: string,
+  ): Promise<string | null> {
+    if (!this.discordBotToken) return null;
+    const cached = this.discordChannelCache.get(guildId);
+    if (cached) return cached;
+
+    const headers = {
+      Authorization: `Bot ${this.discordBotToken}`,
+    };
+
+    try {
+      const gRes = await fetch(
+        `https://discord.com/api/v10/guilds/${encodeURIComponent(guildId)}`,
+        { headers },
+      );
+      if (gRes.ok) {
+        const guild = (await gRes.json()) as { system_channel_id?: string | null };
+        if (guild.system_channel_id) {
+          this.discordChannelCache.set(guildId, guild.system_channel_id);
+          return guild.system_channel_id;
+        }
+      }
+
+      const cRes = await fetch(
+        `https://discord.com/api/v10/guilds/${encodeURIComponent(guildId)}/channels`,
+        { headers },
+      );
+      if (cRes.ok) {
+        const channels = (await cRes.json()) as Array<{
+          id: string;
+          type: number;
+          position?: number;
+        }>;
+        const textChannel = channels
+          .filter((c) => c.type === 0)
+          .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))[0];
+        if (textChannel) {
+          this.discordChannelCache.set(guildId, textChannel.id);
+          return textChannel.id;
+        }
+      }
+    } catch {
+      return null;
+    }
+
+    return null;
+  }
+
+  private async postDiscord(
+    guildId: string,
+    payload: Record<string, unknown>,
+  ): Promise<boolean> {
+    if (!this.discordBotToken || guildId.startsWith('dm:')) return false;
+    const channelId = await this.resolveDiscordChannelId(guildId);
+    if (!channelId) return false;
+    try {
+      const res = await fetch(
+        `https://discord.com/api/v10/channels/${encodeURIComponent(channelId)}/messages`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bot ${this.discordBotToken}`,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify(payload),
+        },
+      );
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  private async postTelegram(
+    chatId: string,
+    text: string,
+    replyMarkup?: Record<string, unknown>,
+  ): Promise<boolean> {
+    if (!this.telegramBotToken || chatId.startsWith('dm:')) return false;
+    try {
+      const res = await fetch(
+        `https://api.telegram.org/bot${this.telegramBotToken}/sendMessage`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            chat_id: chatId,
+            text,
+            parse_mode: 'HTML',
+            link_preview_options: { is_disabled: true },
+            ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
+          }),
+        },
+      );
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
 
   async broadcastMarketResult(
     market: MarketSummary,
@@ -27,28 +150,26 @@ export class ResultNotifier {
     let sent = 0;
     let failed = 0;
 
+    const outcomeText =
+      market.status === 'cancelled'
+        ? 'CANCELLED — 100% Refund Available'
+        : `FINAL OUTCOME: ${(market.outcome || market.proposedOutcome || 'RESOLVED').toUpperCase()}`;
+
     const outcomeBanner =
       market.status === 'cancelled'
         ? '🚫 <b>CANCELLED — 100% Refund Available</b>'
-        : `🏆 <b>FINAL OUTCOME: ${(market.outcome || market.proposedOutcome || 'RESOLVED').toUpperCase()}</b>`;
+        : `🏆 <b>${outcomeText}</b>`;
 
-    const resolveDate = market.closesAt
-      ? new Date(market.closesAt).toLocaleString('en-US', {
-          month: 'short',
-          day: 'numeric',
-          year: 'numeric',
-          hour: '2-digit',
-          minute: '2-digit',
-          hour12: false,
-          timeZone: 'UTC',
-        }) + ' UTC'
-      : 'TBA';
+    const resolveDate = formatUtcDate(market.closesAt);
 
-    const solscanLine = market.explorerUrl
+    const solscanHtml = market.explorerUrl
       ? `\n🔗 <a href="${market.explorerUrl}">View on Solscan</a>`
       : '';
+    const solscanMd = market.explorerUrl
+      ? `\n🔗 [View on Solscan](${market.explorerUrl})`
+      : '';
 
-    const text = [
+    const tgText = [
       `📣 <b>PREDICTION MARKET RESULT</b>`,
       `${market.source === 'jupiter' ? '🪐 Jupiter' : '🏘️ Community'} · <code>#${market.shortId}</code>`,
       ``,
@@ -56,12 +177,12 @@ export class ResultNotifier {
       ``,
       outcomeBanner,
       `📅 Resolution Date: <b>${resolveDate}</b>`,
-      `💰 Total Volume: <b>$${market.totalVolume.toLocaleString()}</b>${solscanLine}`,
+      `💰 Total Volume: <b>$${market.totalVolume.toLocaleString()}</b>${solscanHtml}`,
       ``,
       `Check /portfolio to view your results or claim winnings!`,
     ].join('\n');
 
-    const replyMarkup =
+    const tgMarkup =
       market.source === 'community'
         ? {
             inline_keyboard: [
@@ -78,33 +199,65 @@ export class ResultNotifier {
           }
         : undefined;
 
-    for (const target of targets) {
-      if (target.platform !== 'telegram' || !this.telegramBotToken) continue;
-      // Skip synthetic DM IDs (`dm:...`) — broadcast to real Telegram groups/chats
-      if (target.platformCommunityId.startsWith('dm:')) continue;
-
-      try {
-        const res = await fetch(
-          `https://api.telegram.org/bot${this.telegramBotToken}/sendMessage`,
-          {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({
-              chat_id: target.platformCommunityId,
-              text,
-              parse_mode: 'HTML',
-              link_preview_options: { is_disabled: true },
-              ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
-            }),
+    const discordPayload: Record<string, unknown> = {
+      embeds: [
+        {
+          color: market.status === 'cancelled' ? 0xef4444 : 0x6366f1,
+          author: {
+            name: `📣 PREDICTION MARKET RESULT · #${market.shortId}`,
           },
+          title: market.question,
+          description: [
+            market.status === 'cancelled'
+              ? '🚫 **CANCELLED — 100% Refund Available**'
+              : `🏆 **${outcomeText}**`,
+            `📅 Resolution Date: **${resolveDate}**`,
+            `💰 Total Volume: **$${market.totalVolume.toLocaleString()}**${solscanMd}`,
+            '',
+            'Run `/portfolio` or click below to claim winnings!',
+          ].join('\n'),
+        },
+      ],
+      ...(market.source === 'community'
+        ? {
+            components: [
+              {
+                type: 1,
+                components: [
+                  {
+                    type: 2,
+                    style: 1,
+                    label:
+                      market.status === 'cancelled'
+                        ? '💸 Claim Refund'
+                        : '💸 Claim Winnings',
+                    custom_id: `claim:${market.shortId}`,
+                  },
+                ],
+              },
+            ],
+          }
+        : {}),
+    };
+
+    for (const target of targets) {
+      if (target.platform === 'telegram' && this.telegramBotToken) {
+        if (target.platformCommunityId.startsWith('dm:')) continue;
+        const ok = await this.postTelegram(
+          target.platformCommunityId,
+          tgText,
+          tgMarkup,
         );
-        if (res.ok) {
-          sent += 1;
-        } else {
-          failed += 1;
-        }
-      } catch {
-        failed += 1;
+        if (ok) sent += 1;
+        else failed += 1;
+      } else if (target.platform === 'discord' && this.discordBotToken) {
+        if (target.platformCommunityId.startsWith('dm:')) continue;
+        const ok = await this.postDiscord(
+          target.platformCommunityId,
+          discordPayload,
+        );
+        if (ok) sent += 1;
+        else failed += 1;
       }
     }
 
@@ -119,33 +272,29 @@ export class ResultNotifier {
     let sent = 0;
     let failed = 0;
 
-    const challengeEnds = market.challengeEndsAt
-      ? new Date(market.challengeEndsAt).toLocaleString('en-US', {
-          month: 'short',
-          day: 'numeric',
-          year: 'numeric',
-          hour: '2-digit',
-          minute: '2-digit',
-          hour12: false,
-          timeZone: 'UTC',
-        }) + ' UTC'
-      : 'Soon';
-
+    const challengeEnds = formatUtcDate(market.challengeEndsAt);
     const outcomeLabel =
       market.proposedOutcome === 'yes'
         ? market.yesLabel || 'YES'
         : market.noLabel || 'NO';
 
-    const solscanLine = market.explorerUrl
+    const solscanHtml = market.explorerUrl
       ? `\n🔗 <a href="${market.explorerUrl}">View on Solscan</a>`
       : '';
+    const solscanMd = market.explorerUrl
+      ? `\n🔗 [View on Solscan](${market.explorerUrl})`
+      : '';
 
-    const bondLine =
+    const bondHtml =
       disputeBondUsdc > 0
         ? `🛡️ Dispute Bond: <b>$${disputeBondUsdc.toLocaleString()} USDC</b> (refunded if overturned)`
         : '';
+    const bondMd =
+      disputeBondUsdc > 0
+        ? `🛡️ Dispute Bond: **$${disputeBondUsdc.toLocaleString()} USDC** (refunded if overturned)`
+        : '';
 
-    const text = [
+    const tgText = [
       `⏳ <b>RESOLUTION PROPOSED</b>`,
       `🏘️ Community · <code>#${market.shortId}</code>`,
       ``,
@@ -153,15 +302,15 @@ export class ResultNotifier {
       ``,
       `📌 Proposed Outcome: <b>${escapeHtml(outcomeLabel.toUpperCase())}</b>`,
       `🕒 Challenge Window Ends: <b>${challengeEnds}</b>`,
-      bondLine,
-      `💰 Total Volume: <b>$${market.totalVolume.toLocaleString()}</b>${solscanLine}`,
+      bondHtml,
+      `💰 Total Volume: <b>$${market.totalVolume.toLocaleString()}</b>${solscanHtml}`,
       ``,
       `Disagree with this outcome? Traders holding a position can tap <b>⚠️ Dispute Outcome</b> below or run <code>/dispute ${market.shortId} &lt;reason&gt;</code> before the challenge window closes.`,
     ]
       .filter((l, idx) => l !== '' || idx === 2 || idx === 4 || idx === 9)
       .join('\n');
 
-    const replyMarkup = {
+    const tgMarkup = {
       inline_keyboard: [
         [
           {
@@ -176,29 +325,65 @@ export class ResultNotifier {
       ],
     };
 
-    for (const target of targets) {
-      if (target.platform !== 'telegram' || !this.telegramBotToken) continue;
-      if (target.platformCommunityId.startsWith('dm:')) continue;
-
-      try {
-        const res = await fetch(
-          `https://api.telegram.org/bot${this.telegramBotToken}/sendMessage`,
-          {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({
-              chat_id: target.platformCommunityId,
-              text,
-              parse_mode: 'HTML',
-              link_preview_options: { is_disabled: true },
-              reply_markup: replyMarkup,
-            }),
+    const discordPayload: Record<string, unknown> = {
+      embeds: [
+        {
+          color: 0xf59e0b,
+          author: {
+            name: `⏳ RESOLUTION PROPOSED · #${market.shortId}`,
           },
+          title: market.question,
+          description: [
+            `📌 Proposed Outcome: **${outcomeLabel.toUpperCase()}**`,
+            `🕒 Challenge Window Ends: **${challengeEnds}**`,
+            bondMd,
+            `💰 Total Volume: **$${market.totalVolume.toLocaleString()}**${solscanMd}`,
+            '',
+            `Disagree? Traders holding a position can click **⚠️ Dispute Outcome** below or run \`/dispute id:${market.shortId} reason:<your reason>\`.`,
+          ]
+            .filter((l, idx) => l !== '' || idx === 4)
+            .join('\n'),
+        },
+      ],
+      components: [
+        {
+          type: 1,
+          components: [
+            {
+              type: 2,
+              style: 4,
+              label: '⚠️ Dispute Outcome',
+              custom_id: `dispute_hint:${market.shortId}`,
+            },
+            {
+              type: 2,
+              style: 3,
+              label: '✅ Finalize',
+              custom_id: `finalize:${market.shortId}`,
+            },
+          ],
+        },
+      ],
+    };
+
+    for (const target of targets) {
+      if (target.platform === 'telegram' && this.telegramBotToken) {
+        if (target.platformCommunityId.startsWith('dm:')) continue;
+        const ok = await this.postTelegram(
+          target.platformCommunityId,
+          tgText,
+          tgMarkup,
         );
-        if (res.ok) sent += 1;
+        if (ok) sent += 1;
         else failed += 1;
-      } catch {
-        failed += 1;
+      } else if (target.platform === 'discord' && this.discordBotToken) {
+        if (target.platformCommunityId.startsWith('dm:')) continue;
+        const ok = await this.postDiscord(
+          target.platformCommunityId,
+          discordPayload,
+        );
+        if (ok) sent += 1;
+        else failed += 1;
       }
     }
 
@@ -214,44 +399,57 @@ export class ResultNotifier {
     let sent = 0;
     let failed = 0;
 
-    const solscanLine = market.explorerUrl
+    const solscanHtml = market.explorerUrl
       ? `\n🔗 <a href="${market.explorerUrl}">View on Solscan</a>`
       : '';
+    const solscanMd = market.explorerUrl
+      ? `\n🔗 [View on Solscan](${market.explorerUrl})`
+      : '';
 
-    const text = [
+    const tgText = [
       `⚖️ <b>MARKET DISPUTED — PAYOUTS FROZEN</b>`,
       `🏘️ Community · <code>#${market.shortId}</code>`,
       ``,
       `<b>${escapeHtml(market.question)}</b>`,
       ``,
       `👤 Disputed by: <b>${escapeHtml(disputerLabel)}</b>`,
-      `📝 Reason: <i>${escapeHtml(reason)}</i>${solscanLine}`,
+      `📝 Reason: <i>${escapeHtml(reason)}</i>${solscanHtml}`,
       ``,
       `Escalated to Community Council / Protocol Arbiter for final ruling.`,
     ].join('\n');
 
-    for (const target of targets) {
-      if (target.platform !== 'telegram' || !this.telegramBotToken) continue;
-      if (target.platformCommunityId.startsWith('dm:')) continue;
-
-      try {
-        const res = await fetch(
-          `https://api.telegram.org/bot${this.telegramBotToken}/sendMessage`,
-          {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({
-              chat_id: target.platformCommunityId,
-              text,
-              parse_mode: 'HTML',
-              link_preview_options: { is_disabled: true },
-            }),
+    const discordPayload: Record<string, unknown> = {
+      embeds: [
+        {
+          color: 0xef4444,
+          author: {
+            name: `⚖️ MARKET DISPUTED — PAYOUTS FROZEN · #${market.shortId}`,
           },
-        );
-        if (res.ok) sent += 1;
+          title: market.question,
+          description: [
+            `👤 Disputed by: **${disputerLabel}**`,
+            `📝 Reason: *${reason}*${solscanMd}`,
+            '',
+            'Escalated to Community Council / Protocol Arbiter for final ruling.',
+          ].join('\n'),
+        },
+      ],
+    };
+
+    for (const target of targets) {
+      if (target.platform === 'telegram' && this.telegramBotToken) {
+        if (target.platformCommunityId.startsWith('dm:')) continue;
+        const ok = await this.postTelegram(target.platformCommunityId, tgText);
+        if (ok) sent += 1;
         else failed += 1;
-      } catch {
-        failed += 1;
+      } else if (target.platform === 'discord' && this.discordBotToken) {
+        if (target.platformCommunityId.startsWith('dm:')) continue;
+        const ok = await this.postDiscord(
+          target.platformCommunityId,
+          discordPayload,
+        );
+        if (ok) sent += 1;
+        else failed += 1;
       }
     }
 
@@ -269,44 +467,59 @@ export class ResultNotifier {
     let sent = 0;
     let failed = 0;
 
-    const rewardLine =
+    const rewardHtml =
       params.prizePoolUsdc > 0
         ? params.rewardedTraders > 0
           ? `Prize Pool: <b>$${params.prizePoolUsdc.toLocaleString()} USDC</b> distributed to <b>${params.rewardedTraders}</b> active traders ($${params.perTraderUsdc.toFixed(2)} USDC each).`
           : `Prize Pool: <b>$${params.prizePoolUsdc.toLocaleString()} USDC</b> awarded to <b>${escapeHtml(params.winnerCommunityName)}</b>.`
         : `Bragging rights awarded to <b>${escapeHtml(params.winnerCommunityName)}</b>.`;
 
-    const text = [
+    const rewardMd =
+      params.prizePoolUsdc > 0
+        ? params.rewardedTraders > 0
+          ? `Prize Pool: **$${params.prizePoolUsdc.toLocaleString()} USDC** distributed to **${params.rewardedTraders}** active traders ($${params.perTraderUsdc.toFixed(2)} USDC each).`
+          : `Prize Pool: **$${params.prizePoolUsdc.toLocaleString()} USDC** awarded to **${params.winnerCommunityName}**.`
+        : `Bragging rights awarded to **${params.winnerCommunityName}**.`;
+
+    const tgText = [
       `<b>COMMUNITY BATTLE COMPLETED</b>`,
       `<b>${escapeHtml(params.battleTitle)}</b>`,
       ``,
       `Winner: <b>${escapeHtml(params.winnerCommunityName)}</b>`,
-      rewardLine,
+      rewardHtml,
       ``,
       `Check /balance to view your updated USDC balance.`,
     ].join('\n');
 
-    for (const target of params.targets) {
-      if (target.platform !== 'telegram' || !this.telegramBotToken) continue;
-      if (target.platformCommunityId.startsWith('dm:')) continue;
+    const discordPayload: Record<string, unknown> = {
+      embeds: [
+        {
+          color: 0xf59e0b,
+          title: `🏆 COMMUNITY BATTLE COMPLETED — ${params.battleTitle}`,
+          description: [
+            `Winner: **${params.winnerCommunityName}**`,
+            rewardMd,
+            '',
+            'Run `/profile` to check your updated USDC balance.',
+          ].join('\n'),
+        },
+      ],
+    };
 
-      try {
-        const res = await fetch(
-          `https://api.telegram.org/bot${this.telegramBotToken}/sendMessage`,
-          {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({
-              chat_id: target.platformCommunityId,
-              text,
-              parse_mode: 'HTML',
-            }),
-          },
-        );
-        if (res.ok) sent += 1;
+    for (const target of params.targets) {
+      if (target.platform === 'telegram' && this.telegramBotToken) {
+        if (target.platformCommunityId.startsWith('dm:')) continue;
+        const ok = await this.postTelegram(target.platformCommunityId, tgText);
+        if (ok) sent += 1;
         else failed += 1;
-      } catch {
-        failed += 1;
+      } else if (target.platform === 'discord' && this.discordBotToken) {
+        if (target.platformCommunityId.startsWith('dm:')) continue;
+        const ok = await this.postDiscord(
+          target.platformCommunityId,
+          discordPayload,
+        );
+        if (ok) sent += 1;
+        else failed += 1;
       }
     }
 

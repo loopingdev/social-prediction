@@ -72,6 +72,7 @@ export class PostgresProtocolService implements ProtocolService {
     governance?: Partial<GovernanceConfig>,
     options?: {
       telegramBotToken?: string;
+      discordBotToken?: string;
       tokenSecret?: string;
       solana?: SolanaProgramClient;
     },
@@ -83,7 +84,10 @@ export class PostgresProtocolService implements ProtocolService {
       disputeBondUsdc: governance?.disputeBondUsdc ?? DEFAULT_DISPUTE_BOND_USDC,
       protocolArbiterIds: governance?.protocolArbiterIds ?? new Set(),
     };
-    this.notifier = new ResultNotifier(options?.telegramBotToken);
+    this.notifier = new ResultNotifier(
+      options?.telegramBotToken,
+      options?.discordBotToken,
+    );
     this.tokenSecret =
       options?.tokenSecret || 'dev-internal-adapter-key-change-me';
     this.solana = options?.solana;

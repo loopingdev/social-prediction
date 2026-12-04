@@ -68,6 +68,7 @@ async function main() {
 
   const serviceOptions = {
     telegramBotToken: process.env.TELEGRAM_BOT_TOKEN || undefined,
+    discordBotToken: process.env.DISCORD_BOT_TOKEN || undefined,
     tokenSecret: config.internalApiKey,
     solana,
   };

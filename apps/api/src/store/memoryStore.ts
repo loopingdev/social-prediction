@@ -202,7 +202,11 @@ export class MemoryProtocolService implements ProtocolService {
     private readonly jupiter: JupiterPredictionClient,
     private readonly encryptionKeyHex: string,
     governance?: Partial<GovernanceConfig>,
-    options?: { telegramBotToken?: string; tokenSecret?: string },
+    options?: {
+      telegramBotToken?: string;
+      discordBotToken?: string;
+      tokenSecret?: string;
+    },
   ) {
     this.governance = {
       proposalMinVotes: governance?.proposalMinVotes ?? DEFAULT_PROPOSAL_QUORUM,
@@ -211,7 +215,10 @@ export class MemoryProtocolService implements ProtocolService {
       disputeBondUsdc: governance?.disputeBondUsdc ?? DEFAULT_DISPUTE_BOND_USDC,
       protocolArbiterIds: governance?.protocolArbiterIds ?? new Set(),
     };
-    this.notifier = new ResultNotifier(options?.telegramBotToken);
+    this.notifier = new ResultNotifier(
+      options?.telegramBotToken,
+      options?.discordBotToken,
+    );
     this.tokenSecret =
       options?.tokenSecret || 'dev-internal-adapter-key-change-me';
   }

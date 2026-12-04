@@ -7,14 +7,19 @@ import {
   ProtocolApiError,
 } from '@social-prediction/core';
 import {
+  ActionRowBuilder,
   type ButtonInteraction,
   type ChatInputCommandInteraction,
   Client,
   Events,
   GatewayIntentBits,
+  ModalBuilder,
+  type ModalSubmitInteraction,
   PermissionsBitField,
   REST,
   Routes,
+  TextInputBuilder,
+  TextInputStyle,
 } from 'discord.js';
 import dotenv from 'dotenv';
 import { slashCommands } from './commands.js';
@@ -87,7 +92,10 @@ function solscanLink(explorerUrl?: string | null): string {
 }
 
 function extractActor(
-  interaction: ChatInputCommandInteraction | ButtonInteraction,
+  interaction:
+    | ChatInputCommandInteraction
+    | ButtonInteraction
+    | ModalSubmitInteraction,
 ): ActorContext {
   const isAdmin = Boolean(
     interaction.memberPermissions?.has(PermissionsBitField.Flags.ManageGuild) ||
@@ -143,6 +151,10 @@ client.on(Events.InteractionCreate, async (interaction) => {
       await handleButton(interaction);
       return;
     }
+    if (interaction.isModalSubmit()) {
+      await handleModalSubmit(interaction);
+      return;
+    }
   } catch (err) {
     const msg =
       err instanceof ProtocolApiError
@@ -157,10 +169,13 @@ client.on(Events.InteractionCreate, async (interaction) => {
           ? '❌ **Bet Failed:**'
           : interaction.isButton() && interaction.customId.startsWith('claim:')
             ? '❌ **Claim Failed:**'
-            : interaction.isChatInputCommand() &&
-                interaction.commandName === 'faucet'
-              ? '❌ **Faucet Failed:**'
-              : '❌ **Action Failed:**';
+            : interaction.isModalSubmit() &&
+                interaction.customId.startsWith('dispute_modal:')
+              ? '❌ **Dispute Failed:**'
+              : interaction.isChatInputCommand() &&
+                  interaction.commandName === 'faucet'
+                ? '❌ **Faucet Failed:**'
+                : '❌ **Action Failed:**';
       const content = `${prefix} ${msg}`;
       if (interaction.deferred && !interaction.replied) {
         await interaction.editReply({ content }).catch(async () => {
@@ -636,10 +651,20 @@ async function handleButton(interaction: ButtonInteraction) {
 
   if (data.startsWith('dispute_hint:')) {
     const shortId = data.slice('dispute_hint:'.length);
-    await interaction.reply({
-      ephemeral: true,
-      content: `To file a dispute, run \`/dispute id:${shortId} reason:<your reason>\``,
-    });
+    const modal = new ModalBuilder()
+      .setCustomId(`dispute_modal:${shortId}`)
+      .setTitle(`Dispute Market #${shortId}`.slice(0, 45));
+    const reasonInput = new TextInputBuilder()
+      .setCustomId('dispute_reason')
+      .setLabel('Why is the proposed outcome wrong? (min 5 chars)')
+      .setStyle(TextInputStyle.Paragraph)
+      .setMinLength(5)
+      .setMaxLength(500)
+      .setRequired(true);
+    modal.addComponents(
+      new ActionRowBuilder<TextInputBuilder>().addComponents(reasonInput),
+    );
+    await interaction.showModal(modal);
     return;
   }
 
@@ -671,6 +696,26 @@ async function handleButton(interaction: ButtonInteraction) {
     await interaction.update({
       embeds: [buildBattleEmbed(updated)],
       components: buildBattleButtons(updated),
+    });
+    return;
+  }
+}
+
+async function handleModalSubmit(interaction: ModalSubmitInteraction) {
+  const actor = extractActor(interaction);
+  const data = interaction.customId;
+
+  if (data.startsWith('dispute_modal:')) {
+    await interaction.deferReply();
+    const shortId = data.slice('dispute_modal:'.length);
+    const reason = interaction.fields
+      .getTextInputValue('dispute_reason')
+      .trim();
+    const market = await api.disputeMarket(actor, shortId, reason);
+    await interaction.editReply({
+      content: `⚖️ <@${interaction.user.id}> filed a dispute on \`#${market.shortId}\` — payouts are frozen pending Council/Arbiter review${solscanLink(market.explorerUrl)}`,
+      embeds: [buildMarketEmbed(market)],
+      components: buildMarketButtons(market),
     });
     return;
   }
