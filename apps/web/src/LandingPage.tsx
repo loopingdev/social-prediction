@@ -186,7 +186,7 @@ export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
 
           <p className="landing-lead">
             Turn any Telegram group or Discord server into a gasless Solana
-            prediction arena. Trade live Jupiter H2H markets and custom
+            prediction arena. Trade live H2H prediction markets and custom
             community markets with 1-tap buttons, tip friends on-chain with{' '}
             <code>/tip</code>, and earn <strong>1% of all group volume</strong>{' '}
             automatically.
@@ -348,7 +348,7 @@ export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
                   <div className="tg-msg tg-msg-in tg-anim-in">
                     <div className="tg-bot-name">Social Prediction Bot</div>
                     <div className="tg-text">
-                      ⭐ 🪐 <strong>Jupiter · {activeMarket.category}</strong> ·{' '}
+                      ⭐ 🪐 <strong>Live Market · {activeMarket.category}</strong> ·{' '}
                       <code>#{activeMarket.shortId}</code>
                       <br />
                       <br />
@@ -575,7 +575,7 @@ export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
             <div className="step-num">02</div>
             <div className="question">Curate Live or Custom Markets</div>
             <p className="landing-card-p">
-              Pin live Jupiter H2H esports, sports, and crypto markets or launch
+              Pin live H2H esports, sports, and crypto markets or launch
               custom community markets with images and vote quorums.
             </p>
           </div>

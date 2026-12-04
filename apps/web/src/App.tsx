@@ -732,7 +732,7 @@ export function App() {
       customBattleMarkets.length === 0
     ) {
       showToast(
-        'Please select at least 1 Jupiter market or create 1 custom battle market',
+        'Please select at least 1 prediction market or create 1 custom battle market',
         true,
       );
       return;
@@ -1360,7 +1360,7 @@ export function App() {
                 <div className="controls">
                   <input
                     className="input"
-                    placeholder="Search Jupiter markets..."
+                    placeholder="Search prediction markets..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && loadTabData()}
@@ -1373,7 +1373,7 @@ export function App() {
 
               {jupiterMarkets.length === 0 ? (
                 <div className="empty">
-                  No Jupiter markets found for this filter.
+                  No prediction markets found for this filter.
                 </div>
               ) : (
                 <div className="grid">
@@ -1616,7 +1616,7 @@ export function App() {
                               >
                                 {m.source === 'community'
                                   ? 'Community'
-                                  : 'Jupiter'}
+                                  : 'Global'}
                               </span>
                               <span className="badge mono">#{m.shortId}</span>
                               {m.onchainPubkey && m.explorerUrl && (
@@ -1694,7 +1694,7 @@ export function App() {
             <div>
               {communityMarkets.length === 0 ? (
                 <div className="empty">
-                  No graduated community markets yet. Jupiter markets resolve
+                  No graduated community markets yet. Global markets resolve
                   and broadcast automatically; community markets appear here
                   once approved.
                 </div>
