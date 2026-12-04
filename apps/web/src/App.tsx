@@ -906,7 +906,7 @@ export function App() {
               onClick={() => setTab('curate')}
               disabled={!selectedCommunity}
             >
-              <Compass size={15} /> Curate Markets
+              <Compass size={15} /> Curate Prediction Markets
             </button>
             <button
               className={`nav-btn ${tab === 'feed' ? 'active' : ''}`}
@@ -1114,7 +1114,7 @@ export function App() {
           <div>
             <h1 className="topbar-title">
               {tab === 'groups' && 'Communities'}
-              {tab === 'curate' && 'Curate Jupiter Markets'}
+              {tab === 'curate' && 'Curate Prediction Markets'}
               {tab === 'feed' && 'Community Feed & Proposals'}
               {tab === 'disputes' && 'Resolution & Disputes'}
               {tab === 'battles' && 'Battles & Leaderboard'}
@@ -1201,7 +1201,8 @@ export function App() {
                 {communities.length === 0 ? (
                   <div className="empty">
                     No communities activated yet. Generate a code above, run{' '}
-                    <code>/activate &lt;CODE&gt;</code> in your Telegram group,
+                    <code>/activate &lt;CODE&gt;</code> in your Telegram group or
+                    Discord server,
                     and click Refresh.
                   </div>
                 ) : (

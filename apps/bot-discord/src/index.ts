@@ -555,6 +555,89 @@ async function handleSlashCommand(interaction: ChatInputCommandInteraction) {
       });
       return;
     }
+
+    case 'activate': {
+      if (!interaction.guildId) {
+        await interaction.reply({
+          ephemeral: true,
+          content:
+            '⚠️ Run `/activate` inside your Discord server (not in a DM).',
+        });
+        return;
+      }
+      if (!actor.isCommunityAdmin) {
+        await interaction.reply({
+          ephemeral: true,
+          content:
+            '⚠️ Only server admins (Manage Server or Administrator permission) can activate this server.',
+        });
+        return;
+      }
+      await interaction.deferReply();
+      const code = interaction.options.getString('code', true).trim();
+      const res = await api.activateCommunity(actor, code);
+      await interaction.editReply({
+        content: [
+          `✅ **Server Activated & Linked to Dashboard!**`,
+          `🏘️ Community: **${res.communityName}**`,
+          ``,
+          `Members can now run \`/faucet\`, \`/markets\`, \`/portfolio\`, \`/tip\`, and \`/battle\` right here!`,
+        ].join('\n'),
+      });
+      return;
+    }
+
+    case 'deposit': {
+      const p = await api.getProfile(actor);
+      await interaction.reply({
+        ephemeral: true,
+        content: [
+          `💳 **Deposit Funds (Private)**`,
+          ``,
+          `Send Solana USDC to your managed wallet:`,
+          `\`${p.managedPubkey}\``,
+          ``,
+          `💵 Current Balance: **$${p.balanceUsdc.toLocaleString()} USDC**`,
+          `*On Devnet? Run \`/faucet\` for 1,000 Test USDC.*`,
+        ].join('\n'),
+      });
+      return;
+    }
+
+    case 'withdraw': {
+      await interaction.deferReply({ ephemeral: true });
+      const destinationAddress = interaction.options
+        .getString('address', true)
+        .trim();
+      const amountUsdc = interaction.options.getNumber('amount', true);
+      const res = await api.withdraw(actor, destinationAddress, amountUsdc);
+      await interaction.editReply({
+        content: [
+          `✅ **Withdrawal Confirmed**`,
+          `💸 Amount: **$${res.amountUsdc.toLocaleString()} USDC**`,
+          `📬 To: \`${res.destinationAddress}\``,
+          `💵 New Balance: **$${res.newBalanceUsdc.toLocaleString()} USDC**${solscanLink(res.explorerUrl)}`,
+        ].join('\n'),
+      });
+      return;
+    }
+
+    case 'export': {
+      const res = await api.exportPrivateKey(actor);
+      await interaction.reply({
+        ephemeral: true,
+        content: [
+          `🔐 **Private Key Export (Only Visible to You)**`,
+          ``,
+          `Public Key: \`${res.publicKey}\``,
+          `Private Key (click spoiler to reveal, Phantom/Solflare compatible):`,
+          `||\`${res.secretKeyBase58}\`||`,
+          ``,
+          `⚠️ **Never share your private key with anyone.**`,
+        ].join('\n'),
+      });
+      return;
+    }
   }
 }
 

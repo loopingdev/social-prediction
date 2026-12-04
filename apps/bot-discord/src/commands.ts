@@ -173,4 +173,39 @@ export const slashCommands = [
   new SlashCommandBuilder()
     .setName('battle')
     .setDescription('View active Cross-Community Prediction Battles'),
+
+  new SlashCommandBuilder()
+    .setName('activate')
+    .setDescription('Link this Discord server to your Owner Dashboard (admins only)')
+    .addStringOption((opt) =>
+      opt
+        .setName('code')
+        .setDescription('6-character activation code from the Owner Dashboard')
+        .setRequired(true),
+    ),
+
+  new SlashCommandBuilder()
+    .setName('deposit')
+    .setDescription('View your managed Solana deposit address (private)'),
+
+  new SlashCommandBuilder()
+    .setName('withdraw')
+    .setDescription('Withdraw USDC from your managed wallet to an external Solana address')
+    .addStringOption((opt) =>
+      opt
+        .setName('address')
+        .setDescription('Destination Solana wallet address')
+        .setRequired(true),
+    )
+    .addNumberOption((opt) =>
+      opt
+        .setName('amount')
+        .setDescription('Amount in USDC')
+        .setMinValue(0.01)
+        .setRequired(true),
+    ),
+
+  new SlashCommandBuilder()
+    .setName('export')
+    .setDescription('Export your managed Solana private key (private, visible only to you)'),
 ].map((cmd) => cmd.toJSON());
