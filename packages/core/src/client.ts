@@ -250,6 +250,7 @@ export class ProtocolApiClient {
     actor: ActorContext;
     question: string;
     description?: string;
+    imageUrl?: string;
     closesInHours?: number;
     requiredVotes?: number;
   }) {

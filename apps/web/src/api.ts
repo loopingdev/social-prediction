@@ -173,11 +173,13 @@ export const dashboardApi = {
     actor: ActorContext,
     question: string,
     closesInHours?: number,
+    imageUrl?: string,
   ) =>
     apiRequest<ApproveProposalResult>('POST', '/v1/proposals', {
       actor,
       question,
       ...(closesInHours !== undefined ? { closesInHours } : {}),
+      ...(imageUrl?.trim() ? { imageUrl: imageUrl.trim() } : {}),
     }),
 
   listProposals: (actor: ActorContext) =>

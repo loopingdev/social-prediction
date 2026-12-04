@@ -91,6 +91,7 @@ export interface MarketProposalView {
   proposerName: string;
   question: string;
   description: string | null;
+  imageUrl?: string | null;
   approvalCount: number;
   requiredVotes: number;
   status: ProposalStatus;

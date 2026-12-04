@@ -47,6 +47,17 @@ export const proposeMarketSchema = z.object({
   actor: actorContextSchema,
   question: z.string().min(10, 'Question must be at least 10 characters').max(240),
   description: z.string().max(1000).optional(),
+  imageUrl: z
+    .string()
+    .trim()
+    .url('Image URL must be a valid http(s) URL')
+    .max(2048)
+    .refine(
+      (u) => u.startsWith('https://') || u.startsWith('http://'),
+      'Image URL must start with http:// or https://',
+    )
+    .optional()
+    .or(z.literal('').transform(() => undefined)),
   closesInHours: z.number().min(1).max(24 * 365).default(24 * 7),
   requiredVotes: z.number().int().min(1).max(1000).optional(),
 });

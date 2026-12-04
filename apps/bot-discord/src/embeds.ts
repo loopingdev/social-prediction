@@ -21,7 +21,15 @@ function progressBar(current: number, total: number): string {
   return '🟦'.repeat(filled) + '⬜'.repeat(10 - filled);
 }
 
-export function buildMarketEmbed(market: MarketSummary): EmbedBuilder {
+export interface DiscordMarketPagination {
+  index: number;
+  total: number;
+}
+
+export function buildMarketEmbed(
+  market: MarketSummary,
+  pagination?: DiscordMarketPagination,
+): EmbedBuilder {
   const authorName =
     market.source === 'community'
       ? `🏘️ ${market.communityName || 'Community'} Market · #${market.shortId}`
@@ -62,10 +70,16 @@ export function buildMarketEmbed(market: MarketSummary): EmbedBuilder {
       },
     )
     .setFooter({
-      text:
+      text: [
+        pagination && pagination.total > 0
+          ? `Market ${pagination.index + 1} / ${pagination.total}`
+          : '',
         market.source === 'community'
           ? 'Community-Approved Market · Social Prediction Protocol'
           : 'Powered by Jupiter Prediction Markets · Solana',
+      ]
+        .filter(Boolean)
+        .join(' · '),
     });
 
   if (market.imageUrl) {
@@ -77,8 +91,9 @@ export function buildMarketEmbed(market: MarketSummary): EmbedBuilder {
 
 export function buildMarketButtons(
   market: MarketSummary,
-  options?: { showCurate?: boolean },
+  options?: { showCurate?: boolean; pagination?: DiscordMarketPagination },
 ): ActionRowBuilder<ButtonBuilder>[] {
+  const rows: ActionRowBuilder<ButtonBuilder>[] = [];
   if (market.status === 'open') {
     const row1 = new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
@@ -98,24 +113,27 @@ export function buildMarketButtons(
         .setLabel('NO $50')
         .setStyle(ButtonStyle.Danger),
       new ButtonBuilder()
-        .setCustomId(`refresh:${market.shortId}`)
+        .setCustomId(
+          options?.pagination
+            ? `refresh:${market.shortId}:${options.pagination.index}`
+            : `refresh:${market.shortId}`,
+        )
         .setLabel('Refresh')
         .setStyle(ButtonStyle.Secondary),
     );
+    rows.push(row1);
     if (options?.showCurate && market.source === 'jupiter' && !market.curated) {
-      const row2 = new ActionRowBuilder<ButtonBuilder>().addComponents(
-        new ButtonBuilder()
-          .setCustomId(`curate:${market.shortId}`)
-          .setLabel('⭐ Curate to Server')
-          .setStyle(ButtonStyle.Primary),
+      rows.push(
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
+          new ButtonBuilder()
+            .setCustomId(`curate:${market.shortId}`)
+            .setLabel('⭐ Curate to Server')
+            .setStyle(ButtonStyle.Primary),
+        ),
       );
-      return [row1, row2];
     }
-    return [row1];
-  }
-
-  if (market.status === 'proposed') {
-    return [
+  } else if (market.status === 'proposed') {
+    rows.push(
       new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId(`dispute_hint:${market.shortId}`)
@@ -126,14 +144,12 @@ export function buildMarketButtons(
           .setLabel('✅ Finalize')
           .setStyle(ButtonStyle.Success),
       ),
-    ];
-  }
-
-  if (
+    );
+  } else if (
     (market.status === 'resolved' || market.status === 'cancelled') &&
     market.source === 'community'
   ) {
-    return [
+    rows.push(
       new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId(`claim:${market.shortId}`)
@@ -142,14 +158,37 @@ export function buildMarketButtons(
           )
           .setStyle(ButtonStyle.Primary),
       ),
-    ];
+    );
   }
 
-  return [];
+  if (options?.pagination && options.pagination.total > 1) {
+    const { index, total } = options.pagination;
+    const prevIdx = (index - 1 + total) % total;
+    const nextIdx = (index + 1) % total;
+    rows.push(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setCustomId(`mkt_nav:${prevIdx}`)
+          .setLabel('◀️ Prev')
+          .setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder()
+          .setCustomId('mkt_noop')
+          .setLabel(`${index + 1} / ${total}`)
+          .setStyle(ButtonStyle.Secondary)
+          .setDisabled(true),
+        new ButtonBuilder()
+          .setCustomId(`mkt_nav:${nextIdx}`)
+          .setLabel('Next ▶️')
+          .setStyle(ButtonStyle.Secondary),
+      ),
+    );
+  }
+
+  return rows;
 }
 
 export function buildProposalEmbed(proposal: MarketProposalView): EmbedBuilder {
-  return new EmbedBuilder()
+  const embed = new EmbedBuilder()
     .setColor(0x3b82f6)
     .setAuthor({
       name: `🗳️ Market Proposal · #${proposal.shortId} · Proposed by ${proposal.proposerName}`,
@@ -164,6 +203,12 @@ export function buildProposalEmbed(proposal: MarketProposalView): EmbedBuilder {
       ].join('\n'),
     )
     .setFooter({ text: `${proposal.communityName} · Social Prediction Protocol` });
+
+  if (proposal.imageUrl) {
+    embed.setThumbnail(proposal.imageUrl);
+  }
+
+  return embed;
 }
 
 export function buildProposalButtons(

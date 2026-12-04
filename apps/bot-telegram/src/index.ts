@@ -9,6 +9,7 @@ import {
 import dotenv from 'dotenv';
 import { Bot, type Context, InlineKeyboard } from 'grammy';
 import {
+  type MarketPagination,
   formatBattleCard,
   formatMarketCard,
   marketKeyboard,
@@ -75,6 +76,36 @@ const pendingCustomBets = new Map<
 // Active faucet cooldown countdown timers keyed by `${chatId}:${userId}`
 const faucetCountdownTimers = new Map<string, ReturnType<typeof setInterval>>();
 
+// Per-user market browser cache keyed by `${chatId}:${userId}` so navigating Prev/Next never affects other users
+const userMarketBrowser = new Map<
+  string,
+  { markets: MarketSummary[]; ownerLabel: string; fetchedAt: number }
+>();
+const MARKET_BROWSER_TTL_MS = 5 * 60 * 1000;
+
+async function getUserMarkets(
+  ctx: Context,
+  actor: ActorContext,
+  forceRefresh = false,
+): Promise<MarketSummary[]> {
+  const key = `${ctx.chat?.id ?? 'dm'}:${ctx.from?.id ?? '0'}`;
+  const cached = userMarketBrowser.get(key);
+  if (
+    !forceRefresh &&
+    cached &&
+    Date.now() - cached.fetchedAt < MARKET_BROWSER_TTL_MS
+  ) {
+    return cached.markets;
+  }
+  const list = await api.listMarkets(actor, { filter: 'curated', limit: 20 });
+  userMarketBrowser.set(key, {
+    markets: list,
+    ownerLabel: mentionUser(ctx),
+    fetchedAt: Date.now(),
+  });
+  return list;
+}
+
 function formatCountdown(totalSeconds: number): string {
   const s = Math.max(0, Math.ceil(totalSeconds));
   const mins = Math.floor(s / 60);
@@ -133,9 +164,13 @@ function handleError(ctx: Context, err: unknown) {
   return ctx.reply(`⚠️ ${msg}`);
 }
 
-async function sendMarketCard(ctx: Context, market: MarketSummary) {
-  const text = formatMarketCard(market);
-  const keyboard = marketKeyboard(market);
+async function sendMarketCard(
+  ctx: Context,
+  market: MarketSummary,
+  pagination?: MarketPagination,
+) {
+  const text = formatMarketCard(market, pagination);
+  const keyboard = marketKeyboard(market, pagination);
 
   if (market.imageUrl) {
     try {
@@ -156,24 +191,44 @@ async function sendMarketCard(ctx: Context, market: MarketSummary) {
   });
 }
 
-async function updateMarketCard(ctx: Context, market: MarketSummary) {
-  const text = formatMarketCard(market);
-  const keyboard = marketKeyboard(market);
+async function updateMarketCard(
+  ctx: Context,
+  market: MarketSummary,
+  pagination?: MarketPagination,
+) {
+  const text = formatMarketCard(market, pagination);
+  const keyboard = marketKeyboard(market, pagination);
   const msg = ctx.callbackQuery?.message;
   const hasPhoto = Boolean(msg && 'photo' in msg && msg.photo?.length);
 
-  if (hasPhoto) {
-    await ctx.editMessageCaption({
-      caption: text,
-      parse_mode: 'HTML',
-      reply_markup: keyboard,
-    });
-  } else {
+  if (market.imageUrl && hasPhoto) {
+    try {
+      await ctx.editMessageMedia(
+        {
+          type: 'photo',
+          media: market.imageUrl,
+          caption: text,
+          parse_mode: 'HTML',
+        },
+        { reply_markup: keyboard },
+      );
+      return;
+    } catch {
+      // Fallback if Telegram cannot fetch the new remote image or message is unchanged
+    }
+  }
+
+  if (!market.imageUrl && !hasPhoto) {
     await ctx.editMessageText(text, {
       parse_mode: 'HTML',
       reply_markup: keyboard,
     });
+    return;
   }
+
+  // Transitioning between photo card and text-only card: replace in-place so the chat stays 1 message
+  await sendMarketCard(ctx, market, pagination);
+  await ctx.deleteMessage().catch(() => {});
 }
 
 bot.command('start', async (ctx) => {
@@ -566,7 +621,7 @@ bot.command('markets', async (ctx) => {
   }
   try {
     const actor = await extractActor(ctx);
-    const list = await api.listMarkets(actor, { filter: 'curated', limit: 8 });
+    const list = await getUserMarkets(ctx, actor, true);
 
     if (list.length === 0) {
       await ctx.reply(
@@ -575,9 +630,13 @@ bot.command('markets', async (ctx) => {
       return;
     }
 
-    for (const market of list) {
-      await sendMarketCard(ctx, market);
-    }
+    const ownerId = String(ctx.from?.id ?? '');
+    await sendMarketCard(ctx, list[0], {
+      index: 0,
+      total: list.length,
+      ownerId,
+      ownerLabel: mentionUser(ctx),
+    });
   } catch (err) {
     await handleError(ctx, err);
   }
@@ -698,6 +757,10 @@ bot.command('battle', async (ctx) => {
 // Inline keyboard callbacks (Trading, Refresh, Claim only)
 bot.on('callback_query:data', async (ctx) => {
   const data = ctx.callbackQuery.data;
+  if (data === 'mkt_noop') {
+    await ctx.answerCallbackQuery().catch(() => {});
+    return;
+  }
   if (data === 'delete_self') {
     await ctx.answerCallbackQuery({ text: 'Message deleted' }).catch(() => {});
     await ctx.deleteMessage().catch(() => {});
@@ -705,6 +768,52 @@ bot.on('callback_query:data', async (ctx) => {
   }
   try {
     const actor = await extractActor(ctx);
+
+    if (data.startsWith('mkt_nav:')) {
+      if (!isGroupChat(ctx) || !ctx.from) {
+        await ctx.answerCallbackQuery().catch(() => {});
+        return;
+      }
+      const [, ownerId, idxStr] = data.split(':');
+      const callerId = String(ctx.from.id);
+      const list = await getUserMarkets(ctx, actor);
+      if (list.length === 0) {
+        await ctx
+          .answerCallbackQuery({
+            text: 'No active markets available.',
+            show_alert: true,
+          })
+          .catch(() => {});
+        return;
+      }
+      const rawIdx = Number(idxStr) || 0;
+      const targetIdx = ((rawIdx % list.length) + list.length) % list.length;
+      const market = list[targetIdx];
+      const pagination: MarketPagination = {
+        index: targetIdx,
+        total: list.length,
+        ownerId: callerId,
+        ownerLabel: mentionUser(ctx),
+      };
+
+      if (callerId === ownerId) {
+        await updateMarketCard(ctx, market, pagination);
+        await ctx
+          .answerCallbackQuery({
+            text: `Market ${targetIdx + 1} / ${list.length}`,
+          })
+          .catch(() => {});
+      } else {
+        // Different user clicked Prev/Next: open their own personal browser without altering the original user's view
+        await sendMarketCard(ctx, market, pagination);
+        await ctx
+          .answerCallbackQuery({
+            text: `Opened your own market view (${targetIdx + 1}/${list.length})`,
+          })
+          .catch(() => {});
+      }
+      return;
+    }
 
     if (data === 'my_bet_size') {
       const current = ctx.from ? getUserQuickBet(ctx.from.id) : DEFAULT_QUICK_BET_USDC;
@@ -774,7 +883,37 @@ bot.on('callback_query:data', async (ctx) => {
         .catch(() => {});
 
       if (result.market.source === 'community') {
-        await updateMarketCard(ctx, result.market).catch(() => {});
+        let pagination: MarketPagination | undefined;
+        const msg = ctx.callbackQuery?.message;
+        const markup =
+          msg && 'reply_markup' in msg ? msg.reply_markup : undefined;
+        const refreshBtn = markup?.inline_keyboard
+          ?.flat()
+          .find(
+            (b): b is { text: string; callback_data: string } =>
+              'callback_data' in b && b.callback_data.startsWith('refresh:'),
+          );
+        if (refreshBtn) {
+          const rParts = refreshBtn.callback_data.split(':');
+          const ownerId = rParts[2];
+          const idx = rParts[3] !== undefined ? Number(rParts[3]) : undefined;
+          if (ownerId && idx !== undefined && Number.isFinite(idx)) {
+            const ownerCache = userMarketBrowser.get(
+              `${ctx.chat?.id ?? 'dm'}:${ownerId}`,
+            );
+            if (ownerCache && ownerCache.markets.length > 0) {
+              const safeIdx = Math.min(idx, ownerCache.markets.length - 1);
+              ownerCache.markets[safeIdx] = result.market;
+              pagination = {
+                index: safeIdx,
+                total: ownerCache.markets.length,
+                ownerId,
+                ownerLabel: ownerCache.ownerLabel,
+              };
+            }
+          }
+        }
+        await updateMarketCard(ctx, result.market, pagination).catch(() => {});
       }
 
       const txNote = result.explorerUrl
@@ -788,9 +927,28 @@ bot.on('callback_query:data', async (ctx) => {
     }
 
     if (data.startsWith('refresh:')) {
-      const shortId = data.slice('refresh:'.length);
+      const parts = data.split(':');
+      const shortId = parts[1];
+      const ownerId = parts[2];
+      const index = parts[3] !== undefined ? Number(parts[3]) : undefined;
       const market = await api.getMarket(shortId);
-      await updateMarketCard(ctx, market).catch(() => {});
+      let pagination: MarketPagination | undefined;
+      if (ownerId && index !== undefined && Number.isFinite(index)) {
+        const ownerCache = userMarketBrowser.get(
+          `${ctx.chat?.id ?? 'dm'}:${ownerId}`,
+        );
+        if (ownerCache && ownerCache.markets.length > 0) {
+          const safeIdx = Math.min(index, ownerCache.markets.length - 1);
+          ownerCache.markets[safeIdx] = market;
+          pagination = {
+            index: safeIdx,
+            total: ownerCache.markets.length,
+            ownerId,
+            ownerLabel: ownerCache.ownerLabel,
+          };
+        }
+      }
+      await updateMarketCard(ctx, market, pagination).catch(() => {});
       await ctx.answerCallbackQuery({ text: 'Price refreshed' }).catch(() => {});
       return;
     }

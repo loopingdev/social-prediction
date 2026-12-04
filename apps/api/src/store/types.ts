@@ -131,6 +131,7 @@ export interface ProtocolService {
     actor: ActorContext;
     question: string;
     description?: string;
+    imageUrl?: string;
     closesInHours: number;
     requiredVotes?: number;
   }): Promise<ApproveProposalResult>;

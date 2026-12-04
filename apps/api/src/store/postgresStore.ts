@@ -303,6 +303,7 @@ export class PostgresProtocolService implements ProtocolService {
       disputeReason: m.disputeReason,
       closesAt: m.closesAt.toISOString(),
       source: 'community',
+      imageUrl: m.imageUrl ?? null,
       communityId: m.communityId,
       communityName,
       onchainPubkey: m.onchainPubkey,
@@ -352,6 +353,7 @@ export class PostgresProtocolService implements ProtocolService {
       proposerName: proposer?.displayName || 'Member',
       question: p.question,
       description: p.description,
+      imageUrl: p.imageUrl ?? null,
       approvalCount: count ?? 0,
       requiredVotes: p.requiredVotes,
       status: p.status,
@@ -969,6 +971,7 @@ export class PostgresProtocolService implements ProtocolService {
         creatorUserId: proposal.proposerUserId,
         question: proposal.question,
         description: proposal.description,
+        imageUrl: proposal.imageUrl ?? null,
         yesPool: DEFAULT_INITIAL_LIQUIDITY,
         noPool: DEFAULT_INITIAL_LIQUIDITY,
         totalVolume: 0,
@@ -993,6 +996,7 @@ export class PostgresProtocolService implements ProtocolService {
     actor: ActorContext;
     question: string;
     description?: string;
+    imageUrl?: string;
     closesInHours: number;
     requiredVotes?: number;
   }): Promise<ApproveProposalResult> {
@@ -1015,6 +1019,7 @@ export class PostgresProtocolService implements ProtocolService {
         proposerUserId: user.id,
         question: params.question.trim(),
         description: params.description?.trim() ?? null,
+        imageUrl: params.imageUrl?.trim() || null,
         requiredVotes,
         closesInHours: params.closesInHours,
         status: 'pending',

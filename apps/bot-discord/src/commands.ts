@@ -59,6 +59,12 @@ export const slashCommands = [
         .setName('question')
         .setDescription('Yes/No prediction question')
         .setRequired(true),
+    )
+    .addStringOption((opt) =>
+      opt
+        .setName('image_url')
+        .setDescription('Optional image URL (https://...) for the market card')
+        .setRequired(false),
     ),
 
   new SlashCommandBuilder()

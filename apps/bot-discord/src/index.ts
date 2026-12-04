@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 import {
   type ActorContext,
   type MarketCategory,
+  type MarketSummary,
   ProtocolApiClient,
   ProtocolApiError,
 } from '@social-prediction/core';
@@ -46,6 +47,32 @@ const api = new ProtocolApiClient(
 );
 
 const faucetCountdownTimers = new Map<string, ReturnType<typeof setInterval>>();
+
+// Per-user market browser cache keyed by `${guildId}:${userId}` so each user navigates independently
+const userMarketBrowser = new Map<
+  string,
+  { markets: MarketSummary[]; fetchedAt: number }
+>();
+const MARKET_BROWSER_TTL_MS = 5 * 60 * 1000;
+
+async function getUserMarkets(
+  interaction: ChatInputCommandInteraction | ButtonInteraction,
+  actor: ActorContext,
+  forceRefresh = false,
+): Promise<MarketSummary[]> {
+  const key = `${interaction.guildId ?? 'dm'}:${interaction.user.id}`;
+  const cached = userMarketBrowser.get(key);
+  if (
+    !forceRefresh &&
+    cached &&
+    Date.now() - cached.fetchedAt < MARKET_BROWSER_TTL_MS
+  ) {
+    return cached.markets;
+  }
+  const list = await api.listMarkets(actor, { filter: 'curated', limit: 20 });
+  userMarketBrowser.set(key, { markets: list, fetchedAt: Date.now() });
+  return list;
+}
 
 function formatCountdown(totalSeconds: number): string {
   const s = Math.max(0, Math.ceil(totalSeconds));
@@ -232,26 +259,20 @@ async function handleSlashCommand(interaction: ChatInputCommandInteraction) {
     }
 
     case 'markets': {
-      const list = await api.listMarkets(actor, { filter: 'curated', limit: 6 });
+      await interaction.deferReply({ ephemeral: true });
+      const list = await getUserMarkets(interaction, actor, true);
       if (list.length === 0) {
-        await interaction.reply(
+        await interaction.editReply(
           '📭 No curated or community markets yet! Run `/discover` or `/search` to curate Jupiter markets, or `/propose` to propose a 10-vote community market.',
         );
         return;
       }
 
-      const first = list[0];
-      await interaction.reply({
-        embeds: [buildMarketEmbed(first)],
-        components: buildMarketButtons(first),
+      const pagination = { index: 0, total: list.length };
+      await interaction.editReply({
+        embeds: [buildMarketEmbed(list[0], pagination)],
+        components: buildMarketButtons(list[0], { pagination }),
       });
-
-      for (const market of list.slice(1)) {
-        await interaction.followUp({
-          embeds: [buildMarketEmbed(market)],
-          components: buildMarketButtons(market),
-        });
-      }
       return;
     }
 
@@ -323,7 +344,9 @@ async function handleSlashCommand(interaction: ChatInputCommandInteraction) {
     case 'propose': {
       await interaction.deferReply();
       const question = interaction.options.getString('question', true);
-      const res = await api.proposeMarket({ actor, question });
+      const imageUrl =
+        interaction.options.getString('image_url')?.trim() || undefined;
+      const res = await api.proposeMarket({ actor, question, imageUrl });
       if (res.graduated && res.market) {
         await interaction.editReply({
           content: `🚀 **Proposal Approved! Market is now LIVE**${solscanLink(res.market.explorerUrl)}`,
@@ -502,6 +525,32 @@ async function handleButton(interaction: ButtonInteraction) {
   const actor = extractActor(interaction);
   const data = interaction.customId;
 
+  if (data === 'mkt_noop') {
+    await interaction.deferUpdate().catch(() => {});
+    return;
+  }
+
+  if (data.startsWith('mkt_nav:')) {
+    await interaction.deferUpdate();
+    const list = await getUserMarkets(interaction, actor);
+    if (list.length === 0) {
+      await interaction.editReply({
+        content: '📭 No active markets available right now.',
+        embeds: [],
+        components: [],
+      });
+      return;
+    }
+    const rawIdx = Number(data.slice('mkt_nav:'.length)) || 0;
+    const targetIdx = ((rawIdx % list.length) + list.length) % list.length;
+    const pagination = { index: targetIdx, total: list.length };
+    await interaction.editReply({
+      embeds: [buildMarketEmbed(list[targetIdx], pagination)],
+      components: buildMarketButtons(list[targetIdx], { pagination }),
+    });
+    return;
+  }
+
   if (data.startsWith('curate:')) {
     const shortId = data.slice('curate:'.length);
     const curated = await api.curateMarket(actor, shortId);
@@ -564,11 +613,23 @@ async function handleButton(interaction: ButtonInteraction) {
   }
 
   if (data.startsWith('refresh:')) {
-    const shortId = data.slice('refresh:'.length);
+    const parts = data.split(':');
+    const shortId = parts[1];
+    const idx = parts[2] !== undefined ? Number(parts[2]) : undefined;
     const market = await api.getMarket(shortId);
+    const cache = userMarketBrowser.get(
+      `${interaction.guildId ?? 'dm'}:${interaction.user.id}`,
+    );
+    const pagination =
+      idx !== undefined && Number.isFinite(idx) && cache && cache.markets.length > 0
+        ? { index: Math.min(idx, cache.markets.length - 1), total: cache.markets.length }
+        : undefined;
+    if (pagination && cache) {
+      cache.markets[pagination.index] = market;
+    }
     await interaction.update({
-      embeds: [buildMarketEmbed(market)],
-      components: buildMarketButtons(market),
+      embeds: [buildMarketEmbed(market, pagination)],
+      components: buildMarketButtons(market, { pagination }),
     });
     return;
   }

@@ -113,6 +113,7 @@ export function App() {
   const [proposals, setProposals] = useState<MarketProposalView[]>([]);
   const [newQuestion, setNewQuestion] = useState('');
   const [newResolutionDate, setNewResolutionDate] = useState('');
+  const [newImageUrl, setNewImageUrl] = useState('');
 
   const [battles, setBattles] = useState<BattleView[]>([]);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
@@ -463,9 +464,11 @@ export function App() {
         adminActor,
         newQuestion.trim(),
         closesInHours,
+        newImageUrl.trim() || undefined,
       );
       setNewQuestion('');
       setNewResolutionDate('');
+      setNewImageUrl('');
       if (res.graduated) {
         showToast(
           'Proposal graduated into an on-chain community market',
@@ -1242,6 +1245,30 @@ export function App() {
                   onChange={(e) => setNewQuestion(e.target.value)}
                 />
                 <input
+                  type="url"
+                  className="input"
+                  style={{ width: 220 }}
+                  placeholder="Image URL (optional, https://...)"
+                  value={newImageUrl}
+                  onChange={(e) => setNewImageUrl(e.target.value)}
+                />
+                {newImageUrl.trim().startsWith('http') && (
+                  <img
+                    src={newImageUrl.trim()}
+                    alt="Preview"
+                    style={{
+                      width: 34,
+                      height: 34,
+                      borderRadius: 6,
+                      objectFit: 'cover',
+                      border: '1px solid var(--border)',
+                    }}
+                    onError={(e) => {
+                      (e.currentTarget as HTMLImageElement).style.display = 'none';
+                    }}
+                  />
+                )}
+                <input
                   type="datetime-local"
                   className="input"
                   style={{ width: 210 }}
@@ -1264,13 +1291,42 @@ export function App() {
                   <div className="grid">
                     {proposals.map((p) => (
                       <div className="card" key={p.id}>
-                        <div className="badge-row">
-                          <span className="badge mono">#{p.shortId}</span>
-                          <span className="badge badge-info tabular">
-                            {p.approvalCount} / {p.requiredVotes} approvals
-                          </span>
+                        <div
+                          style={{
+                            display: 'flex',
+                            gap: 12,
+                            alignItems: 'flex-start',
+                          }}
+                        >
+                          {p.imageUrl && (
+                            <img
+                              src={p.imageUrl}
+                              alt=""
+                              style={{
+                                width: 48,
+                                height: 48,
+                                borderRadius: 8,
+                                objectFit: 'cover',
+                                flexShrink: 0,
+                                border: '1px solid var(--border)',
+                              }}
+                              onError={(e) => {
+                                (
+                                  e.currentTarget as HTMLImageElement
+                                ).style.display = 'none';
+                              }}
+                            />
+                          )}
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div className="badge-row">
+                              <span className="badge mono">#{p.shortId}</span>
+                              <span className="badge badge-info tabular">
+                                {p.approvalCount} / {p.requiredVotes} approvals
+                              </span>
+                            </div>
+                            <div className="question">{p.question}</div>
+                          </div>
                         </div>
-                        <div className="question">{p.question}</div>
                         <div className="odds-bar">
                           <div
                             className="odds-fill-info"
