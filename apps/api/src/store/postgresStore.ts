@@ -2493,35 +2493,214 @@ export class PostgresProtocolService implements ProtocolService {
       .limit(1);
     if (!winnerComm) throw new ProtocolError(404, 'Winner community not found');
 
-    // Find active traders in the winning community (fallback to community members)
+    // Compute per-trader weights for the winning community:
+    // 1) winning shares on resolved battle markets -> 2) battle trading volume -> 3) equal split among members
+    const bMarketRows = await this.db
+      .select({ marketId: battleMarkets.marketId })
+      .from(battleMarkets)
+      .where(eq(battleMarkets.battleId, battle.id));
+    const battleMarketIdSet = new Set(bMarketRows.map((m) => m.marketId));
+
+    const winnerPositions = await this.db
+      .select({ pos: positions, market: markets })
+      .from(positions)
+      .innerJoin(markets, eq(positions.marketId, markets.id))
+      .where(eq(positions.communityId, winnerId));
+
+    const winningSharesByUser = new Map<string, number>();
+    for (const { pos, market } of winnerPositions) {
+      if (battleMarketIdSet.size > 0 && !battleMarketIdSet.has(market.id)) {
+        continue;
+      }
+      if (market.status === 'resolved' && market.outcome === pos.side) {
+        winningSharesByUser.set(
+          pos.userId,
+          (winningSharesByUser.get(pos.userId) ?? 0) + pos.shares,
+        );
+      }
+    }
+
     const commTrades = await this.db
-      .select({ userId: trades.userId })
+      .select({
+        userId: trades.userId,
+        marketId: trades.marketId,
+        amountUsdc: trades.amountUsdc,
+      })
       .from(trades)
       .where(eq(trades.communityId, winnerId));
-    let recipientIds = [...new Set(commTrades.map((t) => t.userId))];
 
-    if (recipientIds.length === 0) {
+    const battleVolumeByUser = new Map<string, number>();
+    const allVolumeByUser = new Map<string, number>();
+    for (const t of commTrades) {
+      allVolumeByUser.set(
+        t.userId,
+        (allVolumeByUser.get(t.userId) ?? 0) + t.amountUsdc,
+      );
+      if (battleMarketIdSet.size === 0 || battleMarketIdSet.has(t.marketId)) {
+        battleVolumeByUser.set(
+          t.userId,
+          (battleVolumeByUser.get(t.userId) ?? 0) + t.amountUsdc,
+        );
+      }
+    }
+
+    let weightingMode: 'winning_shares' | 'battle_volume' | 'equal' = 'equal';
+    let weightsByUser = new Map<string, number>();
+
+    if (winningSharesByUser.size > 0) {
+      weightingMode = 'winning_shares';
+      weightsByUser = winningSharesByUser;
+    } else if (battleVolumeByUser.size > 0) {
+      weightingMode = 'battle_volume';
+      weightsByUser = battleVolumeByUser;
+    } else if (allVolumeByUser.size > 0) {
+      weightingMode = 'battle_volume';
+      weightsByUser = allVolumeByUser;
+    } else {
       const members = await this.db
         .select({ userId: communityMembers.userId })
         .from(communityMembers)
         .where(eq(communityMembers.communityId, winnerId));
-      recipientIds = [...new Set(members.map((m) => m.userId))];
+      for (const m of members) {
+        weightsByUser.set(m.userId, 1);
+      }
+      weightingMode = 'equal';
     }
 
-    const rewardedTraders = recipientIds.length;
+    const recipientIds = [...weightsByUser.keys()];
+    const totalWeight = [...weightsByUser.values()].reduce((a, b) => a + b, 0);
+
+    // Load recipient wallets & social handles for real on-chain payouts and announcement breakdown
+    const recipientUsers =
+      recipientIds.length > 0
+        ? await this.db
+            .select()
+            .from(users)
+            .where(inArray(users.id, recipientIds))
+        : [];
+    const recipientSocials =
+      recipientIds.length > 0
+        ? await this.db
+            .select()
+            .from(socialAccounts)
+            .where(inArray(socialAccounts.userId, recipientIds))
+        : [];
+    const handleByUser = new Map<string, string>();
+    for (const s of recipientSocials) {
+      if (!handleByUser.has(s.userId) || s.platform === winnerComm.platform) {
+        handleByUser.set(s.userId, s.handle);
+      }
+    }
+
+    const payoutPlan: Array<{
+      userId: string;
+      managedPubkey: string;
+      label: string;
+      amountUsdc: number;
+      sharePercent: number;
+    }> = [];
+
+    if (battle.prizePoolUsdc > 0 && recipientUsers.length > 0 && totalWeight > 0) {
+      const sortedUsers = [...recipientUsers].sort(
+        (a, b) =>
+          (weightsByUser.get(b.id) ?? 0) - (weightsByUser.get(a.id) ?? 0),
+      );
+      let allocated = 0;
+      for (let i = 0; i < sortedUsers.length; i++) {
+        const u = sortedUsers[i];
+        const w = weightsByUser.get(u.id) ?? 0;
+        const rawShare = w / totalWeight;
+        const sharePercent = Math.round(rawShare * 1000) / 10;
+        const amountUsdc =
+          i === sortedUsers.length - 1
+            ? Math.max(0, Math.round((battle.prizePoolUsdc - allocated) * 100) / 100)
+            : Math.round(battle.prizePoolUsdc * rawShare * 100) / 100;
+        allocated = Math.round((allocated + amountUsdc) * 100) / 100;
+        if (amountUsdc <= 0) continue;
+        const handle = handleByUser.get(u.id);
+        const label =
+          handle && !handle.startsWith('tg_')
+            ? `@${handle}`
+            : u.displayName || 'Trader';
+        payoutPlan.push({
+          userId: u.id,
+          managedPubkey: u.managedPubkey,
+          label,
+          amountUsdc,
+          sharePercent,
+        });
+      }
+    }
+
+    // 1) Settle battle on-chain + distribute real SPL USDC to each winner's managed wallet
+    let settleExplorerUrl: string | null = null;
+    let payoutExplorerUrl: string | null = null;
+    if (this.solana) {
+      const shortBattleId = battle.id.replace(/-/g, '').slice(0, 32);
+      const shortCommId = winnerComm.id.replace(/-/g, '').slice(0, 32);
+      const winnerStanding = view.standings.find(
+        (s) => s.communityId === winnerId,
+      );
+      await this.solana
+        .registerCommunity({
+          communityId: shortCommId,
+          platform: winnerComm.platform,
+        })
+        .catch(() => null);
+      const settleRes = await this.solana
+        .settleBattle({
+          battleId: shortBattleId,
+          winnerCommunityId: shortCommId,
+          winnerAccuracyBps: Math.round(
+            (winnerStanding?.accuracyPercent ?? 0) * 100,
+          ),
+        })
+        .catch((err) => {
+          console.error('[api] On-chain settleBattle failed:', err);
+          return null;
+        });
+      settleExplorerUrl = settleRes?.explorerUrl ?? null;
+
+      if (payoutPlan.length > 0) {
+        const distRes = await this.solana
+          .distributeUsdcFromAuthority(
+            payoutPlan.map((p) => ({
+              recipientAddress: p.managedPubkey,
+              amountUsdc: p.amountUsdc,
+            })),
+          )
+          .catch((err) => {
+            console.error('[api] On-chain distributeUsdcFromAuthority failed:', err);
+            return null;
+          });
+        payoutExplorerUrl = distRes?.explorerUrl ?? null;
+      }
+    }
+
+    // 2) Sync each rewarded trader's DB balance (from real on-chain balance when Solana is enabled)
+    for (const p of payoutPlan) {
+      if (this.solana) {
+        const liveBal =
+          Math.round(
+            (await this.solana.getOnchainUsdcBalance(p.managedPubkey)) * 100,
+          ) / 100;
+        await this.db
+          .update(users)
+          .set({ balanceUsdc: liveBal })
+          .where(eq(users.id, p.userId));
+      } else {
+        await this.db
+          .update(users)
+          .set({ balanceUsdc: sql`${users.balanceUsdc} + ${p.amountUsdc}` })
+          .where(eq(users.id, p.userId));
+      }
+    }
+
+    const rewardedTraders = payoutPlan.length;
     const perTraderUsdc =
-      battle.prizePoolUsdc > 0 && rewardedTraders > 0
+      rewardedTraders > 0
         ? Math.round((battle.prizePoolUsdc / rewardedTraders) * 100) / 100
         : 0;
-
-    if (perTraderUsdc > 0 && recipientIds.length > 0) {
-      await this.db
-        .update(users)
-        .set({
-          balanceUsdc: sql`${users.balanceUsdc} + ${perTraderUsdc}`,
-        })
-        .where(inArray(users.id, recipientIds));
-    }
 
     const [updated] = await this.db
       .update(battles)
@@ -2553,42 +2732,23 @@ export class PostgresProtocolService implements ProtocolService {
       prizePoolUsdc: battle.prizePoolUsdc,
       rewardedTraders,
       perTraderUsdc,
+      weightingMode,
+      payouts: payoutPlan.map((p) => ({
+        label: p.label,
+        amountUsdc: p.amountUsdc,
+        sharePercent: p.sharePercent,
+      })),
+      settleExplorerUrl,
+      payoutExplorerUrl,
       targets,
     });
-
-    let settleExplorerUrl: string | null = null;
-    if (this.solana) {
-      const shortBattleId = battle.id.replace(/-/g, '').slice(0, 32);
-      const shortCommId = winnerComm.id.replace(/-/g, '').slice(0, 32);
-      const winnerStanding = view.standings.find(
-        (s) => s.communityId === winnerId,
-      );
-      await this.solana
-        .registerCommunity({
-          communityId: shortCommId,
-          platform: winnerComm.platform,
-        })
-        .catch(() => null);
-      const settleRes = await this.solana
-        .settleBattle({
-          battleId: shortBattleId,
-          winnerCommunityId: shortCommId,
-          winnerAccuracyBps: Math.round(
-            (winnerStanding?.accuracyPercent ?? 0) * 100,
-          ),
-        })
-        .catch((err) => {
-          console.error('[api] On-chain settleBattle failed:', err);
-          return null;
-        });
-      settleExplorerUrl = settleRes?.explorerUrl ?? null;
-    }
 
     const settledView = await this.toBattleView(updated);
     return {
       battle: {
         ...settledView,
-        explorerUrl: settleExplorerUrl ?? settledView.explorerUrl ?? null,
+        explorerUrl:
+          payoutExplorerUrl ?? settleExplorerUrl ?? settledView.explorerUrl ?? null,
       },
       rewardedTraders,
       perTraderUsdc,

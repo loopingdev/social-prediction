@@ -608,33 +608,100 @@ export class ResultNotifier {
     prizePoolUsdc: number;
     rewardedTraders: number;
     perTraderUsdc: number;
+    weightingMode?: 'winning_shares' | 'battle_volume' | 'equal';
+    payouts?: Array<{
+      label: string;
+      amountUsdc: number;
+      sharePercent: number;
+    }>;
+    settleExplorerUrl?: string | null;
+    payoutExplorerUrl?: string | null;
     targets: NotificationTarget[];
   }): Promise<{ sent: number; failed: number }> {
     let sent = 0;
     let failed = 0;
 
+    const weightLabel =
+      params.weightingMode === 'winning_shares'
+        ? 'weighted by winning shares'
+        : params.weightingMode === 'battle_volume'
+          ? 'weighted by battle volume'
+          : 'equal split';
+
     const rewardHtml =
       params.prizePoolUsdc > 0
         ? params.rewardedTraders > 0
-          ? `Prize Pool: <b>$${params.prizePoolUsdc.toLocaleString()} USDC</b> distributed to <b>${params.rewardedTraders}</b> active traders ($${params.perTraderUsdc.toFixed(2)} USDC each).`
-          : `Prize Pool: <b>$${params.prizePoolUsdc.toLocaleString()} USDC</b> awarded to <b>${escapeHtml(params.winnerCommunityName)}</b>.`
-        : `Bragging rights awarded to <b>${escapeHtml(params.winnerCommunityName)}</b>.`;
+          ? `💰 Prize Pool: <b>$${params.prizePoolUsdc.toLocaleString()} USDC</b> distributed to <b>${params.rewardedTraders}</b> member(s) (<i>${weightLabel}</i>)`
+          : `💰 Prize Pool: <b>$${params.prizePoolUsdc.toLocaleString()} USDC</b> awarded to <b>${escapeHtml(params.winnerCommunityName)}</b>.`
+        : `🏆 Bragging rights awarded to <b>${escapeHtml(params.winnerCommunityName)}</b>.`;
 
     const rewardMd =
       params.prizePoolUsdc > 0
         ? params.rewardedTraders > 0
-          ? `Prize Pool: **$${params.prizePoolUsdc.toLocaleString()} USDC** distributed to **${params.rewardedTraders}** active traders ($${params.perTraderUsdc.toFixed(2)} USDC each).`
-          : `Prize Pool: **$${params.prizePoolUsdc.toLocaleString()} USDC** awarded to **${params.winnerCommunityName}**.`
-        : `Bragging rights awarded to **${params.winnerCommunityName}**.`;
+          ? `💰 Prize Pool: **$${params.prizePoolUsdc.toLocaleString()} USDC** distributed to **${params.rewardedTraders}** member(s) (*${weightLabel}*)`
+          : `💰 Prize Pool: **$${params.prizePoolUsdc.toLocaleString()} USDC** awarded to **${params.winnerCommunityName}**.`
+        : `🏆 Bragging rights awarded to **${params.winnerCommunityName}**.`;
+
+    const payoutLinesHtml =
+      params.payouts && params.payouts.length > 0
+        ? [
+            ``,
+            `💸 <b>Winner Payouts:</b>`,
+            ...params.payouts.slice(0, 15).map(
+              (p) =>
+                `• <b>${escapeHtml(p.label)}</b> won <b>$${p.amountUsdc.toFixed(2)} USDC</b> (${p.sharePercent.toFixed(1)}% of $${params.prizePoolUsdc.toLocaleString()})`,
+            ),
+            ...(params.payouts.length > 15
+              ? [`• <i>...and ${params.payouts.length - 15} more member(s)</i>`]
+              : []),
+          ]
+        : [];
+
+    const payoutLinesMd =
+      params.payouts && params.payouts.length > 0
+        ? [
+            '',
+            '💸 **Winner Payouts:**',
+            ...params.payouts.slice(0, 15).map(
+              (p) =>
+                `• **${p.label}** won **$${p.amountUsdc.toFixed(2)} USDC** (${p.sharePercent.toFixed(1)}% of $${params.prizePoolUsdc.toLocaleString()})`,
+            ),
+            ...(params.payouts.length > 15
+              ? [`• *...and ${params.payouts.length - 15} more member(s)*`]
+              : []),
+          ]
+        : [];
+
+    const solscanLinksHtml = [
+      params.payoutExplorerUrl
+        ? `<a href="${params.payoutExplorerUrl}">View Payout Tx on Solscan</a>`
+        : '',
+      params.settleExplorerUrl
+        ? `<a href="${params.settleExplorerUrl}">View Settlement on Solscan</a>`
+        : '',
+    ].filter(Boolean);
+
+    const solscanLinksMd = [
+      params.payoutExplorerUrl
+        ? `[View Payout Tx on Solscan](${params.payoutExplorerUrl})`
+        : '',
+      params.settleExplorerUrl
+        ? `[View Settlement on Solscan](${params.settleExplorerUrl})`
+        : '',
+    ].filter(Boolean);
 
     const tgText = [
-      `<b>COMMUNITY BATTLE COMPLETED</b>`,
+      `🏆 <b>COMMUNITY BATTLE COMPLETED</b>`,
       `<b>${escapeHtml(params.battleTitle)}</b>`,
       ``,
-      `Winner: <b>${escapeHtml(params.winnerCommunityName)}</b>`,
+      `🥇 Winner: <b>${escapeHtml(params.winnerCommunityName)}</b>`,
       rewardHtml,
+      ...payoutLinesHtml,
+      ...(solscanLinksHtml.length > 0
+        ? [``, `🔗 ${solscanLinksHtml.join(' · ')}`]
+        : []),
       ``,
-      `Check /balance to view your updated USDC balance.`,
+      `Check /balance to view your updated on-chain USDC balance!`,
     ].join('\n');
 
     const discordPayload: Record<string, unknown> = {
@@ -643,10 +710,14 @@ export class ResultNotifier {
           color: 0xf59e0b,
           title: `🏆 COMMUNITY BATTLE COMPLETED — ${params.battleTitle}`,
           description: [
-            `Winner: **${params.winnerCommunityName}**`,
+            `🥇 Winner: **${params.winnerCommunityName}**`,
             rewardMd,
+            ...payoutLinesMd,
+            ...(solscanLinksMd.length > 0
+              ? ['', `🔗 ${solscanLinksMd.join(' · ')}`]
+              : []),
             '',
-            'Run `/profile` to check your updated USDC balance.',
+            'Run `/profile` to view your updated on-chain USDC balance!',
           ].join('\n'),
         },
       ],

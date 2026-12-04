@@ -669,6 +669,62 @@ export class SolanaProgramClient {
   }
 
   /**
+   * Distributes real SPL USDC from the authority treasury ATA to multiple winners
+   * in batched on-chain transactions (used for weighted battle prize payouts).
+   */
+  public async distributeUsdcFromAuthority(
+    payouts: Array<{ recipientAddress: string; amountUsdc: number }>,
+  ): Promise<OnchainTxResult | null> {
+    const valid = payouts.filter((p) => p.amountUsdc > 0);
+    if (valid.length === 0) return null;
+
+    const totalUsdc = valid.reduce((sum, p) => sum + p.amountUsdc, 0);
+    const authorityAta = await this.ensureUserWalletReady(
+      this.authority.publicKey,
+    );
+
+    if (this.cluster !== 'mainnet-beta') {
+      const currentBal = await this.getOnchainUsdcBalance(
+        this.authority.publicKey.toBase58(),
+      );
+      if (currentBal < totalUsdc) {
+        await mintTo(
+          this.connection,
+          this.authority,
+          this.usdcMint,
+          authorityAta,
+          this.authority,
+          usdcToAtomic(totalUsdc - currentBal),
+          [],
+          { commitment: 'confirmed' },
+        );
+      }
+    }
+
+    const CHUNK_SIZE = 6;
+    let lastResult: OnchainTxResult | null = null;
+    for (let i = 0; i < valid.length; i += CHUNK_SIZE) {
+      const chunk = valid.slice(i, i + CHUNK_SIZE);
+      const ixs: TransactionInstruction[] = [];
+      for (const p of chunk) {
+        const destOwner = new PublicKey(p.recipientAddress);
+        const destAta = await this.ensureUserWalletReady(destOwner);
+        ixs.push(
+          createTransferInstruction(
+            authorityAta,
+            destAta,
+            this.authority.publicKey,
+            usdcToAtomic(p.amountUsdc),
+          ),
+        );
+      }
+      lastResult = await this.sendTx(ixs, [this.authority]);
+    }
+
+    return lastResult;
+  }
+
+  /**
    * Calls `settle_battle` on the Anchor program, releasing escrowed SPL USDC to the winning community treasury.
    */
   public async settleBattle(params: {
