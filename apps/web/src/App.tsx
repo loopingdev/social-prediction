@@ -925,15 +925,6 @@ export function App() {
                 </div>
               )}
 
-              <button
-                type="button"
-                className="btn"
-                style={{ width: '100%', padding: '9px 12px' }}
-                disabled
-              >
-                Continue with Discord (Coming Soon)
-              </button>
-
               <div
                 style={{
                   fontSize: 12,
@@ -941,7 +932,7 @@ export function App() {
                   textAlign: 'center',
                 }}
               >
-                Sign in with your social account to activate communities, curate
+                Sign in with Telegram to activate communities, curate
                 prediction markets, and manage Cross-Community Battles.
               </div>
             </div>

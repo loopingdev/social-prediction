@@ -177,7 +177,7 @@ export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
             <span className="badge badge-yes">
               <Sparkles size={11} /> LIVE ON SOLANA DEVNET
             </span>
-            <span className="badge">TELEGRAM &amp; DISCORD NATIVE</span>
+            <span className="badge">TELEGRAM NATIVE</span>
           </div>
 
           <h1 className="landing-h1">
@@ -185,7 +185,7 @@ export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
           </h1>
 
           <p className="landing-lead">
-            Turn any Telegram group or Discord server into a gasless Solana
+            Turn any Telegram group into a gasless Solana
             prediction arena. Trade live H2H prediction markets and custom
             community markets with 1-tap buttons, tip friends on-chain with{' '}
             <code>/tip</code>, and earn <strong>1% of all group volume</strong>{' '}
@@ -279,7 +279,7 @@ export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
                       <br />
                       <em>
                         Your gasless Solana prediction market wallet for
-                        Telegram &amp; Discord.
+                        Telegram communities.
                       </em>
                       <br />
                       <br />
@@ -315,7 +315,7 @@ export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
                       </div>
                       <div className="tg-kb-row">
                         <span className="tg-kb-btn">⚙️ Quick Bet ($10)</span>
-                        <span className="tg-kb-btn">🔗 Link Discord</span>
+                        <span className="tg-kb-btn">🔐 Export Key</span>
                       </div>
                     </div>
                   </div>
@@ -564,11 +564,10 @@ export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
         <div className="landing-steps-grid">
           <div className="card">
             <div className="step-num">01</div>
-            <div className="question">Activate Any Telegram or Discord</div>
+            <div className="question">Activate Your Telegram Group</div>
             <p className="landing-card-p">
               Sign in with 1-click Telegram login, generate a 6-character code,
-              and run <code>/activate &lt;CODE&gt;</code> in your group or
-              server.
+              and run <code>/activate &lt;CODE&gt;</code> in your group.
             </p>
           </div>
           <div className="card">
