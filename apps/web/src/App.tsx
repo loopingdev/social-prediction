@@ -268,18 +268,42 @@ export function App() {
     setCfgTreasuryPubkey(selectedCommunity.treasuryPubkey ?? '');
   }, [selectedCommunity]);
 
+  const selectedCommId = selectedCommunity?.id ?? null;
+  const selectedCommPlatform = selectedCommunity?.platform ?? null;
+  const selectedCommPlatformId = selectedCommunity?.platformCommunityId ?? null;
+  const selectedCommName = selectedCommunity?.name ?? null;
+  const ownerId = owner?.id ?? null;
+  const ownerEmail = owner?.email ?? '';
+  const ownerDisplayName = owner?.displayName ?? '';
+
   const adminActor: ActorContext | null = useMemo(() => {
-    if (!owner || !selectedCommunity) return null;
+    if (
+      !ownerId ||
+      !selectedCommId ||
+      !selectedCommPlatform ||
+      !selectedCommPlatformId ||
+      !selectedCommName
+    ) {
+      return null;
+    }
     return {
-      platform: selectedCommunity.platform,
-      platformUserId: `owner:${owner.id}`,
-      handle: owner.email.split('@')[0],
-      displayName: owner.displayName,
-      platformCommunityId: selectedCommunity.platformCommunityId,
-      communityName: selectedCommunity.name,
+      platform: selectedCommPlatform,
+      platformUserId: `owner:${ownerId}`,
+      handle: ownerEmail.split('@')[0],
+      displayName: ownerDisplayName,
+      platformCommunityId: selectedCommPlatformId,
+      communityName: selectedCommName,
       isCommunityAdmin: true,
     };
-  }, [owner, selectedCommunity]);
+  }, [
+    ownerId,
+    ownerEmail,
+    ownerDisplayName,
+    selectedCommId,
+    selectedCommPlatform,
+    selectedCommPlatformId,
+    selectedCommName,
+  ]);
 
   const loadTabData = useCallback(async () => {
     if (!owner) return;
