@@ -72,11 +72,15 @@ export function formatMarketCard(
         }`
       : '';
 
+  const showEventLine =
+    market.source === 'jupiter' &&
+    !isH2H &&
+    Boolean(market.eventTitle) &&
+    !market.question.toLowerCase().includes(market.eventTitle.toLowerCase());
+
   return [
     `${header} · <code>#${market.shortId}</code>`,
-    market.source === 'jupiter' && !isH2H
-      ? `<i>${escapeHtml(market.eventTitle)}</i>`
-      : '',
+    showEventLine ? `<i>${escapeHtml(market.eventTitle)}</i>` : '',
     ``,
     `<b>${escapeHtml(market.question)}</b>`,
     ``,

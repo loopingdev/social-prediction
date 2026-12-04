@@ -25,10 +25,14 @@ export interface JupiterTradeExecution {
 interface RawJupiterMarket {
   marketId?: string;
   id?: string;
+  eventId?: string;
+  category?: string;
+  isTeamMarket?: boolean;
   question?: string;
   title?: string;
   subtitle?: string;
   description?: string;
+  rulesPrimary?: string;
   yesPrice?: number;
   noPrice?: number;
   yesBid?: number;
@@ -172,6 +176,45 @@ function parseClosesAt(raw?: string | number): string {
     : d.toISOString();
 }
 
+function buildClearQuestion(
+  raw: RawJupiterMarket,
+  eventTitle: string,
+): string {
+  const directQ = raw.question?.trim();
+  if (directQ && (directQ.endsWith('?') || directQ.length >= 24)) {
+    return directQ;
+  }
+
+  const rawTitle = (raw.metadata?.title || raw.title || '').trim();
+  const cleanEvent = eventTitle.trim();
+
+  if (rawTitle && rawTitle.endsWith('?')) {
+    return rawTitle;
+  }
+
+  if (!rawTitle || rawTitle.toLowerCase() === cleanEvent.toLowerCase()) {
+    return cleanEvent || 'Prediction Market';
+  }
+
+  if (
+    !cleanEvent ||
+    cleanEvent === 'Jupiter Event' ||
+    cleanEvent === 'Jupiter Market'
+  ) {
+    return raw.isTeamMarket ? `Will ${rawTitle} win?` : rawTitle;
+  }
+
+  if (raw.isTeamMarket) {
+    return `Will ${rawTitle} win — ${cleanEvent}?`;
+  }
+
+  if (cleanEvent.endsWith('?')) {
+    return `${cleanEvent} (${rawTitle})`;
+  }
+
+  return `${cleanEvent}: ${rawTitle}?`;
+}
+
 function mapRawMarket(
   raw: RawJupiterMarket,
   eventTitle: string,
@@ -212,9 +255,14 @@ function mapRawMarket(
     id,
     shortId: makeShortId(id),
     eventTitle,
-    category,
-    question: raw.question || raw.metadata?.title || raw.title || eventTitle,
-    description: raw.description || raw.metadata?.subtitle || raw.subtitle || null,
+    category: ((raw.category?.toLowerCase() as MarketCategory | undefined) || category),
+    question: buildClearQuestion(raw, eventTitle),
+    description:
+      raw.description ||
+      raw.metadata?.subtitle ||
+      raw.subtitle ||
+      raw.rulesPrimary ||
+      null,
     yesPrice,
     noPrice,
     yesLabel: 'YES',
@@ -299,9 +347,13 @@ function mapEventMarkets(
               ? 'cancelled'
               : 'open';
 
-        const question = evtTitle.toLowerCase().includes('vs')
-          ? evtTitle
-          : `${teamA} vs ${teamB}`;
+        const hasVs = evtTitle.toLowerCase().includes('vs');
+        const cleanEvt = evtTitle.replace(/\?+$/, '').trim();
+        const question = hasVs
+          ? `Who will win: ${cleanEvt}?`
+          : cleanEvt && cleanEvt !== 'Jupiter Event'
+            ? `Who will win: ${teamA} vs ${teamB} (${cleanEvt})?`
+            : `Who will win: ${teamA} vs ${teamB}?`;
 
         results.push({
           id: idA,
@@ -506,7 +558,38 @@ export class JupiterPredictionClient {
         const res = await fetch(url, { headers: this.headers });
         if (res.ok) {
           const raw = (await res.json()) as RawJupiterMarket;
-          const mapped = mapRawMarket(raw, raw.title || 'Jupiter Market', 'crypto');
+          // Hydrate from parent event so curated markets keep real category, full event title, and H2H team pairing
+          if (raw.eventId) {
+            try {
+              const evtUrl = `${this.config.apiBaseUrl.replace(/\/$/, '')}/events/${encodeURIComponent(raw.eventId)}?includeMarkets=true`;
+              const evtRes = await fetch(evtUrl, { headers: this.headers });
+              if (evtRes.ok) {
+                const evt = (await evtRes.json()) as RawJupiterEvent;
+                const mappedList = mapEventMarkets(evt, 'crypto');
+                let matched: MarketSummary | null = null;
+                for (const m of mappedList) {
+                  this.cache.set(m.id, m);
+                  if (
+                    m.id === raw.marketId ||
+                    m.id === trimmed ||
+                    m.counterpartMarketId === raw.marketId ||
+                    m.shortId.toUpperCase() === upper
+                  ) {
+                    matched = m;
+                  }
+                }
+                if (matched) return matched;
+              }
+            } catch {
+              // Fall through to single-market mapping if event endpoint fails
+            }
+          }
+
+          const mapped = mapRawMarket(
+            raw,
+            raw.title || 'Jupiter Market',
+            (raw.category?.toLowerCase() as MarketCategory) || 'crypto',
+          );
           if (mapped) {
             this.cache.set(mapped.id, mapped);
             return mapped;

@@ -35,15 +35,24 @@ export function buildMarketEmbed(
       ? `🏘️ ${market.communityName || 'Community'} Market · #${market.shortId}`
       : `${market.curated ? '⭐ ' : ''}🪐 Jupiter · ${market.category.toUpperCase()} · #${market.shortId}`;
 
+  const isH2H = Boolean(market.counterpartMarketId);
+  const showEventLine =
+    market.source === 'jupiter' &&
+    !isH2H &&
+    Boolean(market.eventTitle) &&
+    !market.question.toLowerCase().includes(market.eventTitle.toLowerCase());
+  const yesLabel = market.yesLabel || 'YES';
+  const noLabel = market.noLabel || 'NO';
+
   const embed = new EmbedBuilder()
     .setColor(market.status === 'resolved' ? 0x6366f1 : 0x10b981)
     .setAuthor({ name: authorName })
     .setTitle(market.question)
     .setDescription(
       [
-        market.source === 'jupiter' ? `*${market.eventTitle}*` : '',
+        showEventLine ? `*${market.eventTitle}*` : '',
         oddsBar(market.odds.yesPercent),
-        `**YES ${market.odds.yesPercent}%** ($${market.yesPrice.toFixed(2)})  ·  **NO ${market.odds.noPercent}%** ($${market.noPrice.toFixed(2)})`,
+        `**${yesLabel} ${market.odds.yesPercent}%** ($${market.yesPrice.toFixed(2)})  ·  **${noLabel} ${market.odds.noPercent}%** ($${market.noPrice.toFixed(2)})`,
       ]
         .filter(Boolean)
         .join('\n'),
@@ -94,23 +103,25 @@ export function buildMarketButtons(
   options?: { showCurate?: boolean; pagination?: DiscordMarketPagination },
 ): ActionRowBuilder<ButtonBuilder>[] {
   const rows: ActionRowBuilder<ButtonBuilder>[] = [];
+  const yesBtn = (market.yesLabel || 'YES').slice(0, 14);
+  const noBtn = (market.noLabel || 'NO').slice(0, 14);
   if (market.status === 'open') {
     const row1 = new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
         .setCustomId(`trade:${market.shortId}:yes:10`)
-        .setLabel('YES $10')
+        .setLabel(`${yesBtn} $10`)
         .setStyle(ButtonStyle.Success),
       new ButtonBuilder()
         .setCustomId(`trade:${market.shortId}:yes:50`)
-        .setLabel('YES $50')
+        .setLabel(`${yesBtn} $50`)
         .setStyle(ButtonStyle.Success),
       new ButtonBuilder()
         .setCustomId(`trade:${market.shortId}:no:10`)
-        .setLabel('NO $10')
+        .setLabel(`${noBtn} $10`)
         .setStyle(ButtonStyle.Danger),
       new ButtonBuilder()
         .setCustomId(`trade:${market.shortId}:no:50`)
-        .setLabel('NO $50')
+        .setLabel(`${noBtn} $50`)
         .setStyle(ButtonStyle.Danger),
       new ButtonBuilder()
         .setCustomId(
