@@ -164,7 +164,7 @@ export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
               <ExternalLink size={12} />
             </a>
             <button className="btn btn-primary" onClick={onOpenAuth}>
-              Launch Console <ArrowRight size={13} />
+              Launch App <ArrowRight size={13} />
             </button>
           </div>
         </div>
@@ -198,7 +198,7 @@ export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
               style={{ padding: '11px 18px', fontSize: 13.5 }}
               onClick={onOpenAuth}
             >
-              Open Owner Dashboard <ArrowRight size={14} />
+              Launch App <ArrowRight size={14} />
             </button>
             <a
               href={programUrl}
@@ -687,7 +687,7 @@ export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
               style={{ padding: '11px 18px' }}
               onClick={onOpenAuth}
             >
-              Launch Owner Console <ArrowRight size={14} />
+              Launch App <ArrowRight size={14} />
             </button>
           </div>
 

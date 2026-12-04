@@ -846,7 +846,7 @@ export function App() {
     return (
       <div className="auth-shell">
         <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>
-          Loading console...
+          Loading app...
         </div>
       </div>
     );
@@ -883,7 +883,7 @@ export function App() {
                   </div>
                   <div>
                     <div className="brand-title">Social Prediction</div>
-                    <div className="brand-sub">Community Owner Console</div>
+                    <div className="brand-sub">Community App</div>
                   </div>
                 </div>
                 <button
@@ -964,7 +964,7 @@ export function App() {
           </div>
           <div>
             <div className="brand-title">Social Prediction</div>
-            <div className="brand-sub">Owner Console</div>
+            <div className="brand-sub">Community App</div>
           </div>
         </div>
 
