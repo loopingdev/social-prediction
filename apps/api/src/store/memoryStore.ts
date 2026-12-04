@@ -1394,11 +1394,23 @@ export class MemoryProtocolService implements ProtocolService {
     }
 
     let totalPayout = 0;
+    let alreadyClaimedPayout = 0;
     for (const side of ['yes', 'no'] as const) {
       const pos = this.positions.get(
         this.positionKey(commMarket.id, user.id, side),
       );
       if (!pos) continue;
+      if (pos.claimed) {
+        alreadyClaimedPayout += calculateClaimablePayout({
+          status: commMarket.status,
+          outcome: commMarket.outcome,
+          positionSide: pos.side,
+          shares: pos.shares,
+          costBasis: pos.costBasis,
+          claimed: false,
+        });
+        continue;
+      }
       const payout = calculateClaimablePayout({
         status: commMarket.status,
         outcome: commMarket.outcome,
@@ -1414,6 +1426,15 @@ export class MemoryProtocolService implements ProtocolService {
     }
 
     if (totalPayout <= 0) {
+      if (alreadyClaimedPayout > 0) {
+        const claimedFormatted = (
+          Math.round(alreadyClaimedPayout * 100) / 100
+        ).toLocaleString('en-US');
+        throw new ProtocolError(
+          400,
+          `Already claimed $${claimedFormatted} USDC on #${commMarket.shortId}`,
+        );
+      }
       throw new ProtocolError(400, 'No claimable winnings for this market');
     }
 

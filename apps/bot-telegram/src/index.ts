@@ -784,13 +784,36 @@ bot.command('portfolio', async (ctx) => {
       ``,
       ...positions.map((p) => {
         const badge = p.side === 'yes' ? '✅ YES' : '❌ NO';
-        const claimTag =
-          p.claimablePayout > 0 ? ` · 💸 Claimable: $${p.claimablePayout}` : '';
-        return `• <code>#${p.marketShortId}</code> ${badge} — ${p.shares} shares ($${p.estimatedValue} est.)${claimTag}`;
+        const claimTag = p.claimed
+          ? ' · ✅ Claimed'
+          : p.claimablePayout > 0
+            ? ` · 💸 Claimable: $${p.claimablePayout.toLocaleString('en-US')}`
+            : '';
+        return `• <code>#${p.marketShortId}</code> ${badge} — ${p.shares} shares ($${p.estimatedValue.toLocaleString('en-US')} est.)${claimTag}`;
       }),
     ];
 
-    await ctx.reply(lines.join('\n'), { parse_mode: 'HTML' });
+    const claimableMarkets = Array.from(
+      new Map(
+        positions
+          .filter((p) => !p.claimed && p.claimablePayout > 0)
+          .map((p) => [p.marketShortId, p.claimablePayout]),
+      ).entries(),
+    );
+    const portfolioKb = new InlineKeyboard();
+    for (const [shortId, payout] of claimableMarkets.slice(0, 6)) {
+      portfolioKb
+        .text(
+          `💸 Claim #${shortId} ($${payout.toLocaleString('en-US')})`,
+          `claim:${shortId}`,
+        )
+        .row();
+    }
+
+    await ctx.reply(lines.join('\n'), {
+      parse_mode: 'HTML',
+      ...(claimableMarkets.length > 0 ? { reply_markup: portfolioKb } : {}),
+    });
   } catch (err) {
     await handleError(ctx, err);
   }
@@ -1144,14 +1167,34 @@ bot.on('callback_query:data', async (ctx) => {
           ``,
           ...positions.map((p) => {
             const badge = p.side === 'yes' ? '✅ YES' : '❌ NO';
-            const claimTag =
-              p.claimablePayout > 0
-                ? ` · 💸 Claimable: $${p.claimablePayout}`
+            const claimTag = p.claimed
+              ? ' · ✅ Claimed'
+              : p.claimablePayout > 0
+                ? ` · 💸 Claimable: $${p.claimablePayout.toLocaleString('en-US')}`
                 : '';
-            return `• <code>#${p.marketShortId}</code> ${badge} — ${p.shares} shares ($${p.estimatedValue} est.)${claimTag}`;
+            return `• <code>#${p.marketShortId}</code> ${badge} — ${p.shares} shares ($${p.estimatedValue.toLocaleString('en-US')} est.)${claimTag}`;
           }),
         ];
-        await ctx.reply(lines.join('\n'), { parse_mode: 'HTML' });
+        const claimableMarkets = Array.from(
+          new Map(
+            positions
+              .filter((p) => !p.claimed && p.claimablePayout > 0)
+              .map((p) => [p.marketShortId, p.claimablePayout]),
+          ).entries(),
+        );
+        const portfolioKb = new InlineKeyboard();
+        for (const [shortId, payout] of claimableMarkets.slice(0, 6)) {
+          portfolioKb
+            .text(
+              `💸 Claim #${shortId} ($${payout.toLocaleString('en-US')})`,
+              `claim:${shortId}`,
+            )
+            .row();
+        }
+        await ctx.reply(lines.join('\n'), {
+          parse_mode: 'HTML',
+          ...(claimableMarkets.length > 0 ? { reply_markup: portfolioKb } : {}),
+        });
         return;
       }
 
@@ -1443,20 +1486,18 @@ bot.on('callback_query:data', async (ctx) => {
         : err instanceof Error
           ? err.message
           : 'Action failed';
+    const isAlreadyClaimed =
+      data.startsWith('claim:') && msg.toLowerCase().includes('already claimed');
+    const popupText = isAlreadyClaimed ? `✅ ${msg}` : msg;
     await ctx
-      .answerCallbackQuery({ text: msg.slice(0, 190), show_alert: true })
+      .answerCallbackQuery({ text: popupText.slice(0, 190), show_alert: true })
       .catch(() => {});
     if (
       data.startsWith('trade_quick:') ||
       data.startsWith('trade:') ||
-      data.startsWith('claim:') ||
       data.startsWith('finalize:')
     ) {
-      const actionName = data.startsWith('claim:')
-        ? 'Claim'
-        : data.startsWith('finalize:')
-          ? 'Finalize'
-          : 'Bet';
+      const actionName = data.startsWith('finalize:') ? 'Finalize' : 'Bet';
       await ctx
         .reply(
           `❌ ${mentionUser(ctx)} <b>${actionName} Failed:</b> ${escapeHtml(msg)}`,

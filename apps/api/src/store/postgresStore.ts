@@ -2034,7 +2034,19 @@ export class PostgresProtocolService implements ProtocolService {
       );
 
     let totalPayout = 0;
+    let alreadyClaimedPayout = 0;
     for (const pos of userPositions) {
+      if (pos.claimed) {
+        alreadyClaimedPayout += calculateClaimablePayout({
+          status: commRow.status,
+          outcome: commRow.outcome,
+          positionSide: pos.side,
+          shares: pos.shares,
+          costBasis: pos.costBasis,
+          claimed: false,
+        });
+        continue;
+      }
       const payout = calculateClaimablePayout({
         status: commRow.status,
         outcome: commRow.outcome,
@@ -2053,6 +2065,15 @@ export class PostgresProtocolService implements ProtocolService {
     }
 
     if (totalPayout <= 0) {
+      if (alreadyClaimedPayout > 0) {
+        const claimedFormatted = (
+          Math.round(alreadyClaimedPayout * 100) / 100
+        ).toLocaleString('en-US');
+        throw new ProtocolError(
+          400,
+          `Already claimed $${claimedFormatted} USDC on #${commRow.shortId}`,
+        );
+      }
       throw new ProtocolError(400, 'No claimable winnings for this market');
     }
 
