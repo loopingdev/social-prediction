@@ -1316,13 +1316,22 @@ export class PostgresProtocolService implements ProtocolService {
     if (jupMarket.status !== 'open') {
       throw new ProtocolError(400, 'Jupiter market is no longer open');
     }
+
+    const useDevnetMirror =
+      this.jupiter.mode === 'simulated' && Boolean(this.solana);
+
+    const currentBalance =
+      useDevnetMirror && this.solana
+        ? await this.solana.getOnchainUsdcBalance(user.managedPubkey)
+        : user.balanceUsdc;
+
     if (
       this.jupiter.mode === 'simulated' &&
-      user.balanceUsdc < params.amountUsdc
+      currentBalance < params.amountUsdc
     ) {
       throw new ProtocolError(
         400,
-        `Insufficient balance ($${user.balanceUsdc.toFixed(2)} USDC). Run /faucet to top up.`,
+        `Insufficient balance ($${currentBalance.toFixed(2)} USDC). Run /faucet to top up.`,
       );
     }
 
@@ -1333,11 +1342,53 @@ export class PostgresProtocolService implements ProtocolService {
       amountUsdc: params.amountUsdc,
     });
 
+    let txSignature = exec.txSignature;
+    let explorerUrl = exec.explorerUrl;
+
+    if (useDevnetMirror && this.solana) {
+      const mirrorShortId = jupMarket.shortId.slice(0, 16);
+      const marketPda = this.solana.deriveMarketPda(mirrorShortId);
+      const existingPda = await this.solana.connection.getAccountInfo(
+        marketPda,
+        'confirmed',
+      );
+      if (!existingPda) {
+        const parsedCloses = Math.floor(
+          new Date(jupMarket.closesAt).getTime() / 1000,
+        );
+        const minFutureCloses = Math.floor(Date.now() / 1000) + 7 * 24 * 3600;
+        const closesAtUnix = Number.isFinite(parsedCloses)
+          ? Math.max(parsedCloses, minFutureCloses)
+          : minFutureCloses;
+        await this.solana.initializeMarket({
+          marketShortId: mirrorShortId,
+          question: jupMarket.question,
+          closesAtUnix,
+          initialLiquidityUsdc: 100,
+          challengeWindowSecs: 0,
+          disputeBondUsdc: 0,
+        });
+      }
+      const buyRes = await this.solana.buyShares({
+        traderEncryptedKey: user.encryptedSecretKey,
+        marketShortId: mirrorShortId,
+        side: params.side,
+        amountUsdc: params.amountUsdc,
+        minSharesOutUsdc: 0,
+      });
+      txSignature = buyRes.signature;
+      explorerUrl = buyRes.explorerUrl;
+    }
+
     const marketRow = await this.ensureJupiterMarketRow(jupMarket, user.id);
     const newBalance =
-      this.jupiter.mode === 'simulated'
-        ? Math.round((user.balanceUsdc - params.amountUsdc) * 100) / 100
-        : user.balanceUsdc;
+      useDevnetMirror && this.solana
+        ? Math.round(
+            (await this.solana.getOnchainUsdcBalance(user.managedPubkey)) * 100,
+          ) / 100
+        : this.jupiter.mode === 'simulated'
+          ? Math.round((user.balanceUsdc - params.amountUsdc) * 100) / 100
+          : user.balanceUsdc;
 
     await this.db
       .update(users)
@@ -1386,7 +1437,7 @@ export class PostgresProtocolService implements ProtocolService {
         amountUsdc: params.amountUsdc,
         sharesOut: exec.sharesOut,
         priceAfter: exec.effectivePrice,
-        txSignature: exec.txSignature,
+        txSignature,
       })
       .returning();
 
@@ -1397,8 +1448,8 @@ export class PostgresProtocolService implements ProtocolService {
       amountUsdc: params.amountUsdc,
       sharesOut: exec.sharesOut,
       effectivePrice: exec.effectivePrice,
-      txSignature: exec.txSignature,
-      explorerUrl: exec.explorerUrl,
+      txSignature,
+      explorerUrl,
       newBalanceUsdc: newBalance,
     };
   }
