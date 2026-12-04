@@ -45,6 +45,16 @@ const api = new ProtocolApiClient(
   process.env.API_INTERNAL_KEY || 'dev-internal-adapter-key-change-me',
 );
 
+const faucetCountdownTimers = new Map<string, ReturnType<typeof setInterval>>();
+
+function formatCountdown(totalSeconds: number): string {
+  const s = Math.max(0, Math.ceil(totalSeconds));
+  const mins = Math.floor(s / 60);
+  const secs = s % 60;
+  if (mins > 0) return `${mins}m ${String(secs).padStart(2, '0')}s`;
+  return `${secs}s`;
+}
+
 function solscanLink(explorerUrl?: string | null): string {
   return explorerUrl ? ` · [View on Solscan](${explorerUrl})` : '';
 }
@@ -165,10 +175,59 @@ async function handleSlashCommand(interaction: ChatInputCommandInteraction) {
 
     case 'faucet': {
       await interaction.deferReply({ ephemeral: true });
-      const res = await api.claimFaucet(actor);
-      await interaction.editReply({
-        content: `✅ Minted **$${res.creditedUsdc.toLocaleString()} Test USDC**! New balance: **$${res.newBalanceUsdc.toLocaleString()} USDC**${solscanLink(res.explorerUrl)}`,
-      });
+      try {
+        const res = await api.claimFaucet(actor);
+        await interaction.editReply({
+          content: `✅ Minted **$${res.creditedUsdc.toLocaleString()} Test USDC**! New balance: **$${res.newBalanceUsdc.toLocaleString()} USDC**${solscanLink(res.explorerUrl)}`,
+        });
+      } catch (err) {
+        if (
+          err instanceof ProtocolApiError &&
+          err.status === 429 &&
+          err.retryAfterSeconds
+        ) {
+          const unlockAt = Date.now() + err.retryAfterSeconds * 1000;
+          const timerKey = interaction.user.id;
+          const existing = faucetCountdownTimers.get(timerKey);
+          if (existing) {
+            clearInterval(existing);
+            faucetCountdownTimers.delete(timerKey);
+          }
+
+          const renderCooldown = (remSec: number) =>
+            `❌ **Faucet Failed:** Faucet already claimed within the last 15 minutes.\n⏳ Try again in **${formatCountdown(remSec)}**`;
+
+          const initialRem = Math.max(
+            1,
+            Math.ceil((unlockAt - Date.now()) / 1000),
+          );
+          await interaction.editReply({ content: renderCooldown(initialRem) });
+
+          const interval = setInterval(async () => {
+            const remSec = Math.ceil((unlockAt - Date.now()) / 1000);
+            if (remSec <= 0) {
+              clearInterval(interval);
+              faucetCountdownTimers.delete(timerKey);
+              await interaction
+                .editReply({
+                  content: `✅ **Faucet Ready!** Your 15-minute cooldown has ended — run \`/faucet\` to claim **$1,000 Test USDC**.`,
+                })
+                .catch(() => {});
+              return;
+            }
+            try {
+              await interaction.editReply({ content: renderCooldown(remSec) });
+            } catch {
+              clearInterval(interval);
+              faucetCountdownTimers.delete(timerKey);
+            }
+          }, 5000);
+
+          faucetCountdownTimers.set(timerKey, interval);
+          return;
+        }
+        throw err;
+      }
       return;
     }
 

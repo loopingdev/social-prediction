@@ -21,6 +21,7 @@ export class ProtocolError extends Error {
   constructor(
     public readonly statusCode: number,
     message: string,
+    public readonly meta?: { retryAfterSeconds?: number },
   ) {
     super(message);
     this.name = 'ProtocolError';

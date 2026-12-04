@@ -441,10 +441,16 @@ export class MemoryProtocolService implements ProtocolService {
   async claimFaucet(actor: ActorContext) {
     const user = this.ensureUser(actor);
     const now = Date.now();
-    if (user.lastFaucetAt && now - user.lastFaucetAt < 60 * 60 * 1000) {
+    const cooldownMs = 15 * 60 * 1000;
+    if (user.lastFaucetAt && now - user.lastFaucetAt < cooldownMs) {
+      const retryAfterSeconds = Math.max(
+        1,
+        Math.ceil((cooldownMs - (now - user.lastFaucetAt)) / 1000),
+      );
       throw new ProtocolError(
         429,
-        'Faucet already claimed within the last hour. Try again later.',
+        'Faucet already claimed within the last 15 minutes. Try again later.',
+        { retryAfterSeconds },
       );
     }
     const creditedUsdc = 1000;

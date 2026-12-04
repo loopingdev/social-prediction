@@ -416,13 +416,19 @@ export class PostgresProtocolService implements ProtocolService {
   async claimFaucet(actor: ActorContext) {
     const user = await this.ensureUser(actor);
     const now = Date.now();
+    const cooldownMs = 15 * 60 * 1000;
     if (
       user.lastFaucetAt &&
-      now - user.lastFaucetAt.getTime() < 60 * 60 * 1000
+      now - user.lastFaucetAt.getTime() < cooldownMs
     ) {
+      const retryAfterSeconds = Math.max(
+        1,
+        Math.ceil((cooldownMs - (now - user.lastFaucetAt.getTime())) / 1000),
+      );
       throw new ProtocolError(
         429,
-        'Faucet already claimed within the last hour. Try again later.',
+        'Faucet already claimed within the last 15 minutes. Try again later.',
+        { retryAfterSeconds },
       );
     }
 

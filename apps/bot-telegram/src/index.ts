@@ -72,6 +72,17 @@ const pendingCustomBets = new Map<
   { shortId: string; side: 'yes' | 'no'; expiresAt: number }
 >();
 
+// Active faucet cooldown countdown timers keyed by `${chatId}:${userId}`
+const faucetCountdownTimers = new Map<string, ReturnType<typeof setInterval>>();
+
+function formatCountdown(totalSeconds: number): string {
+  const s = Math.max(0, Math.ceil(totalSeconds));
+  const mins = Math.floor(s / 60);
+  const secs = s % 60;
+  if (mins > 0) return `${mins}m ${String(secs).padStart(2, '0')}s`;
+  return `${secs}s`;
+}
+
 function isGroupChat(ctx: Context): boolean {
   const type = ctx.chat?.type;
   return type === 'group' || type === 'supergroup';
@@ -423,6 +434,61 @@ bot.command('faucet', async (ctx) => {
       { parse_mode: 'HTML', link_preview_options: { is_disabled: true } },
     );
   } catch (err) {
+    if (
+      err instanceof ProtocolApiError &&
+      err.status === 429 &&
+      err.retryAfterSeconds &&
+      ctx.chat &&
+      ctx.from
+    ) {
+      const unlockAt = Date.now() + err.retryAfterSeconds * 1000;
+      const timerKey = `${ctx.chat.id}:${ctx.from.id}`;
+      const existing = faucetCountdownTimers.get(timerKey);
+      if (existing) {
+        clearInterval(existing);
+        faucetCountdownTimers.delete(timerKey);
+      }
+
+      const renderCooldown = (remSec: number) =>
+        `❌ <b>Faucet Failed:</b> Faucet already claimed within the last 15 minutes.\n⏳ Try again in <b>${formatCountdown(remSec)}</b>`;
+
+      const initialRem = Math.max(1, Math.ceil((unlockAt - Date.now()) / 1000));
+      const sent = await ctx.reply(renderCooldown(initialRem), {
+        parse_mode: 'HTML',
+      });
+
+      const interval = setInterval(async () => {
+        const remSec = Math.ceil((unlockAt - Date.now()) / 1000);
+        if (remSec <= 0) {
+          clearInterval(interval);
+          faucetCountdownTimers.delete(timerKey);
+          await ctx.api
+            .editMessageText(
+              sent.chat.id,
+              sent.message_id,
+              `✅ <b>Faucet Ready!</b>\nYour 15-minute cooldown has ended — run /faucet to claim <b>$1,000 Test USDC</b>.`,
+              { parse_mode: 'HTML' },
+            )
+            .catch(() => {});
+          return;
+        }
+        try {
+          await ctx.api.editMessageText(
+            sent.chat.id,
+            sent.message_id,
+            renderCooldown(remSec),
+            { parse_mode: 'HTML' },
+          );
+        } catch {
+          clearInterval(interval);
+          faucetCountdownTimers.delete(timerKey);
+        }
+      }, 5000);
+
+      faucetCountdownTimers.set(timerKey, interval);
+      return;
+    }
+
     const msg =
       err instanceof ProtocolApiError
         ? err.message

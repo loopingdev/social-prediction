@@ -17,6 +17,7 @@ export class ProtocolApiError extends Error {
   constructor(
     public readonly status: number,
     message: string,
+    public readonly retryAfterSeconds?: number,
   ) {
     super(message);
     this.name = 'ProtocolApiError';
@@ -46,6 +47,7 @@ export class ProtocolApiClient {
     const data = (await res.json().catch(() => ({}))) as {
       error?: string;
       details?: string[];
+      retryAfterSeconds?: number;
     };
 
     if (!res.ok) {
@@ -53,6 +55,9 @@ export class ProtocolApiClient {
       throw new ProtocolApiError(
         res.status,
         `${data.error || res.statusText}${detail}`,
+        typeof data.retryAfterSeconds === 'number'
+          ? data.retryAfterSeconds
+          : undefined,
       );
     }
 

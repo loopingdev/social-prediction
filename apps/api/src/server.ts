@@ -75,7 +75,9 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
 
   app.setErrorHandler((err, _req, reply) => {
     if (err instanceof ProtocolError) {
-      return reply.status(err.statusCode).send({ error: err.message });
+      return reply
+        .status(err.statusCode)
+        .send({ error: err.message, ...(err.meta ?? {}) });
     }
     if (err instanceof ZodError) {
       return reply.status(400).send({
