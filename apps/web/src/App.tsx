@@ -135,6 +135,11 @@ export function App() {
   const [selectedBattleMarkets, setSelectedBattleMarkets] = useState<
     MarketSummary[]
   >([]);
+  const [customBattleMarkets, setCustomBattleMarkets] = useState<
+    Array<{ question: string; imageUrl?: string }>
+  >([]);
+  const [newBattleCustomQ, setNewBattleCustomQ] = useState('');
+  const [newBattleCustomImg, setNewBattleCustomImg] = useState('');
   const [battleMarketSearch, setBattleMarketSearch] = useState('');
   const [battleMarketCategory, setBattleMarketCategory] = useState<
     MarketCategory | 'all'
@@ -625,15 +630,34 @@ export function App() {
     );
   };
 
+  const addCustomBattleMarket = () => {
+    const q = newBattleCustomQ.trim();
+    if (q.length < 10) {
+      showToast('Custom market question must be at least 10 characters', true);
+      return;
+    }
+    const img = newBattleCustomImg.trim() || undefined;
+    if (img && !img.startsWith('http://') && !img.startsWith('https://')) {
+      showToast('Image URL must start with http:// or https://', true);
+      return;
+    }
+    setCustomBattleMarkets((prev) => [...prev, { question: q, imageUrl: img }]);
+    setNewBattleCustomQ('');
+    setNewBattleCustomImg('');
+  };
+
   const handleAdminCreateBattle = async (e: React.FormEvent) => {
     e.preventDefault();
     if (battleTitle.trim().length < 4) {
       showToast('Battle title must be at least 4 characters', true);
       return;
     }
-    if (selectedBattleMarkets.length === 0) {
+    if (
+      selectedBattleMarkets.length === 0 &&
+      customBattleMarkets.length === 0
+    ) {
       showToast(
-        'Please search and select at least 1 eligible market for this battle',
+        'Please select at least 1 Jupiter market or create 1 custom battle market',
         true,
       );
       return;
@@ -645,12 +669,18 @@ export function App() {
         durationDays: Number(battleDays) || 7,
         prizePoolUsdc: Number(battlePrize) || 0,
         communityIds: battleCommunityIds,
-        jupiterMarketIds: selectedBattleMarkets.map((m) => m.id),
+        ...(selectedBattleMarkets.length > 0
+          ? { jupiterMarketIds: selectedBattleMarkets.map((m) => m.id) }
+          : {}),
+        ...(customBattleMarkets.length > 0
+          ? { customMarkets: customBattleMarkets }
+          : {}),
       });
       setBattleTitle('');
       setBattleDesc('');
       setBattleCommunityIds([]);
       setSelectedBattleMarkets([]);
+      setCustomBattleMarkets([]);
       showToast(
         created.broadcastSent
           ? `Battle "${created.title}" created & announced to ${created.broadcastSent} community(ies)`
@@ -2267,17 +2297,57 @@ export function App() {
                     }}
                   >
                     <span style={{ fontSize: 13, fontWeight: 600 }}>
-                      Eligible Battle Markets ({selectedBattleMarkets.length}{' '}
+                      Eligible Battle Markets (
+                      {selectedBattleMarkets.length + customBattleMarkets.length}{' '}
                       selected)
                     </span>
                     <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                      Search &amp; choose the exact markets communities will
-                      compete on
+                      Auto-added to every community&apos;s curated feed when
+                      they join this battle
                     </span>
                   </div>
 
-                  {selectedBattleMarkets.length > 0 && (
+                  {(selectedBattleMarkets.length > 0 ||
+                    customBattleMarkets.length > 0) && (
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      {customBattleMarkets.map((cm, idx) => (
+                        <span
+                          key={`custom-${idx}`}
+                          className="badge badge-warn"
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 6,
+                            padding: '4px 8px',
+                            fontSize: 12,
+                          }}
+                        >
+                          <span className="mono">CUSTOM</span>
+                          <span>
+                            {cm.question.slice(0, 48)}
+                            {cm.question.length > 48 ? '…' : ''}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCustomBattleMarkets((prev) =>
+                                prev.filter((_, i) => i !== idx),
+                              )
+                            }
+                            style={{
+                              background: 'none',
+                              border: 'none',
+                              color: 'inherit',
+                              cursor: 'pointer',
+                              padding: 0,
+                              display: 'inline-flex',
+                            }}
+                            title="Remove custom market"
+                          >
+                            <X size={12} />
+                          </button>
+                        </span>
+                      ))}
                       {selectedBattleMarkets.map((m) => (
                         <span
                           key={m.id}
@@ -2458,14 +2528,58 @@ export function App() {
                         );
                       })
                     )}
+                    <div
+                      style={{
+                        display: 'flex',
+                        gap: 8,
+                        flexWrap: 'wrap',
+                        paddingTop: 8,
+                        borderTop: '1px solid var(--border)',
+                      }}
+                    >
+                      <input
+                        className="input"
+                        style={{ flex: 2, minWidth: 220 }}
+                        placeholder="Or create a custom battle market for all joining servers (min 10 chars)..."
+                        value={newBattleCustomQ}
+                        onChange={(e) => setNewBattleCustomQ(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            addCustomBattleMarket();
+                          }
+                        }}
+                      />
+                      <input
+                        type="url"
+                        className="input"
+                        style={{ flex: 1, minWidth: 160 }}
+                        placeholder="Image URL (optional)"
+                        value={newBattleCustomImg}
+                        onChange={(e) => setNewBattleCustomImg(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={addCustomBattleMarket}
+                      >
+                        <Plus size={13} /> Add Custom Market
+                      </button>
+                    </div>
                   </div>
                 </div>
 
                 <div className="actions-row">
                   <button type="submit" className="btn btn-primary">
                     <Plus size={14} /> Launch Battle (
-                    {selectedBattleMarkets.length} market
-                    {selectedBattleMarkets.length === 1 ? '' : 's'})
+                    {selectedBattleMarkets.length + customBattleMarkets.length}{' '}
+                    market
+                    {selectedBattleMarkets.length +
+                      customBattleMarkets.length ===
+                    1
+                      ? ''
+                      : 's'}
+                    )
                   </button>
                 </div>
               </form>

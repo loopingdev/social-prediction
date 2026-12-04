@@ -317,6 +317,20 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
         prizePoolUsdc: z.number().min(0).max(1_000_000).default(0),
         communityIds: z.array(z.string().uuid()).default([]),
         jupiterMarketIds: z.array(z.string().min(1)).optional(),
+        customMarkets: z
+          .array(
+            z.object({
+              question: z.string().min(10).max(240),
+              imageUrl: z
+                .string()
+                .trim()
+                .url()
+                .max(2048)
+                .optional()
+                .or(z.literal('').transform(() => undefined)),
+            }),
+          )
+          .optional(),
       })
       .parse(req.body);
     const battle = await service.adminCreateBattle(body);

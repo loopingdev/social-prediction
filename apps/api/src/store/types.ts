@@ -179,6 +179,7 @@ export interface ProtocolService {
     prizePoolUsdc: number;
     communityIds: string[];
     jupiterMarketIds?: string[];
+    customMarkets?: Array<{ question: string; imageUrl?: string }>;
   }): Promise<BattleView>;
 
   adminAddCommunityToBattle(params: {

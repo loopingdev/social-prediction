@@ -291,7 +291,7 @@ export class PostgresProtocolService implements ProtocolService {
     return {
       id: m.id,
       shortId: m.shortId,
-      eventTitle: `${communityName || 'Community'} Market`,
+      eventTitle: communityName ? `${communityName} Market` : '⚔️ Battle Market',
       category: 'community',
       question: m.question,
       description: m.description,
@@ -309,7 +309,7 @@ export class PostgresProtocolService implements ProtocolService {
       source: 'community',
       imageUrl: m.imageUrl ?? null,
       communityId: m.communityId,
-      communityName,
+      communityName: communityName ?? '⚔️ Battle',
       onchainPubkey: m.onchainPubkey,
       explorerUrl:
         m.onchainPubkey && this.solana
@@ -640,8 +640,34 @@ export class PostgresProtocolService implements ProtocolService {
         )
         .orderBy(desc(markets.createdAt))
         .limit(limit);
+
+      // Also include any global custom battle markets for battles this community has joined
+      const joinedBattleMarketRows = await this.db
+        .select({ market: markets })
+        .from(battleCommunities)
+        .innerJoin(
+          battleMarkets,
+          eq(battleCommunities.battleId, battleMarkets.battleId),
+        )
+        .innerJoin(markets, eq(battleMarkets.marketId, markets.id))
+        .where(
+          and(
+            eq(battleCommunities.communityId, community.id),
+            eq(markets.scope, 'community'),
+          ),
+        );
+
+      const seenIds = new Set(commRows.map((r) => r.id));
+      const combinedCommRows = [...commRows];
+      for (const row of joinedBattleMarketRows) {
+        if (!seenIds.has(row.market.id)) {
+          seenIds.add(row.market.id);
+          combinedCommRows.push(row.market);
+        }
+      }
+
       const commSummaries = await Promise.all(
-        commRows.map((r) => this.toCommunityMarketSummary(r)),
+        combinedCommRows.map((r) => this.toCommunityMarketSummary(r)),
       );
 
       const curated: MarketSummary[] = [];
@@ -2153,6 +2179,46 @@ export class PostgresProtocolService implements ProtocolService {
     return this.toBattleView(battle);
   }
 
+  /**
+   * Auto-curates a battle's Jupiter markets into a joining community's feed
+   * (custom battle markets with scope='community' & communityId=null are automatically
+   * surfaced in listMarkets(filter:'curated') via battle_communities join).
+   */
+  private async syncBattleMarketsToCommunity(
+    battleId: string,
+    communityId: string,
+    actorUserId?: string,
+  ): Promise<void> {
+    const bMarkets = await this.db
+      .select({ market: markets })
+      .from(battleMarkets)
+      .innerJoin(markets, eq(battleMarkets.marketId, markets.id))
+      .where(eq(battleMarkets.battleId, battleId));
+
+    let curatingUserId = actorUserId;
+    if (!curatingUserId) {
+      const [anyUser] = await this.db
+        .select({ id: users.id })
+        .from(users)
+        .limit(1);
+      curatingUserId = anyUser?.id;
+    }
+    if (!curatingUserId) return;
+
+    for (const { market } of bMarkets) {
+      if (market.scope === 'global' && market.onchainPubkey) {
+        await this.db
+          .insert(curatedMarkets)
+          .values({
+            communityId,
+            jupiterMarketId: market.onchainPubkey,
+            curatedByUserId: curatingUserId,
+          })
+          .onConflictDoNothing();
+      }
+    }
+  }
+
   async joinBattle(params: { actor: ActorContext; battleId: string }) {
     const user = await this.ensureUser(params.actor);
     const community = await this.ensureCommunity(params.actor, user.id);
@@ -2171,6 +2237,8 @@ export class PostgresProtocolService implements ProtocolService {
       .insert(battleCommunities)
       .values({ battleId: battle.id, communityId: community.id })
       .onConflictDoNothing();
+
+    await this.syncBattleMarketsToCommunity(battle.id, community.id, user.id);
 
     return this.toBattleView(battle);
   }
@@ -2201,6 +2269,7 @@ export class PostgresProtocolService implements ProtocolService {
     prizePoolUsdc: number;
     communityIds: string[];
     jupiterMarketIds?: string[];
+    customMarkets?: Array<{ question: string; imageUrl?: string }>;
   }): Promise<BattleView> {
     const endsAt = new Date(
       Date.now() + params.durationDays * 24 * 60 * 60 * 1000,
@@ -2244,16 +2313,19 @@ export class PostgresProtocolService implements ProtocolService {
         .onConflictDoNothing();
     }
 
-    // Attach trending Jupiter markets if any system user exists to anchor market rows
+    // Attach selected Jupiter markets & any admin-created custom battle markets
     const [anyUser] = await this.db.select({ id: users.id }).from(users).limit(1);
     if (anyUser) {
+      const hasCustom = Boolean(params.customMarkets?.length);
       const jupMarkets = params.jupiterMarketIds?.length
         ? (
             await Promise.all(
               params.jupiterMarketIds.map((id) => this.jupiter.getMarket(id)),
             )
           ).filter((m): m is MarketSummary => m !== null)
-        : await this.jupiter.listMarkets({ limit: 5 });
+        : hasCustom
+          ? []
+          : await this.jupiter.listMarkets({ limit: 5 });
 
       for (const jm of jupMarkets) {
         const row = await this.ensureJupiterMarketRow(jm, anyUser.id);
@@ -2261,6 +2333,61 @@ export class PostgresProtocolService implements ProtocolService {
           .insert(battleMarkets)
           .values({ battleId: battle.id, marketId: row.id })
           .onConflictDoNothing();
+      }
+
+      if (params.customMarkets?.length) {
+        for (const cm of params.customMarkets) {
+          const shortId = generateShortId('B');
+          let onchainPubkey: string | null = null;
+          if (this.solana) {
+            const initRes = await this.solana
+              .initializeMarket({
+                marketShortId: shortId,
+                question: cm.question.trim(),
+                closesAtUnix: Math.floor(endsAt.getTime() / 1000),
+                initialLiquidityUsdc: DEFAULT_INITIAL_LIQUIDITY,
+                challengeWindowSecs: 0,
+                disputeBondUsdc: 0,
+              })
+              .catch((err) => {
+                console.error(
+                  '[api] On-chain custom battle market init failed:',
+                  err,
+                );
+                return null;
+              });
+            onchainPubkey = initRes?.marketPubkey ?? null;
+          }
+
+          const [createdCustom] = await this.db
+            .insert(markets)
+            .values({
+              shortId,
+              onchainPubkey,
+              scope: 'community',
+              communityId: null,
+              creatorUserId: anyUser.id,
+              question: cm.question.trim(),
+              description: `Cross-Community Battle Market: ${battle.title}`,
+              imageUrl: cm.imageUrl?.trim() || null,
+              yesPool: DEFAULT_INITIAL_LIQUIDITY,
+              noPool: DEFAULT_INITIAL_LIQUIDITY,
+              totalVolume: 0,
+              status: 'open',
+              closesAt: endsAt,
+            })
+            .returning();
+
+          await this.db
+            .insert(battleMarkets)
+            .values({ battleId: battle.id, marketId: createdCustom.id })
+            .onConflictDoNothing();
+        }
+      }
+
+      // Auto-curate battle markets into any pre-selected participating communities
+      for (const cid of params.communityIds) {
+        await this.syncBattleMarketsToCommunity(battle.id, cid, anyUser.id);
       }
     }
 
@@ -2329,6 +2456,8 @@ export class PostgresProtocolService implements ProtocolService {
       .insert(battleCommunities)
       .values({ battleId: battle.id, communityId: comm.id })
       .onConflictDoNothing();
+
+    await this.syncBattleMarketsToCommunity(battle.id, comm.id);
 
     return this.toBattleView(battle);
   }

@@ -1597,6 +1597,9 @@ export class MemoryProtocolService implements ProtocolService {
     const battle = this.battles.get(params.battleId);
     if (!battle) throw new ProtocolError(404, 'Battle not found');
     battle.communityIds.add(community.id);
+    for (const jid of battle.jupiterMarketIds) {
+      community.curatedJupiterIds.add(jid);
+    }
     return this.toBattleView(battle);
   }
 
@@ -1617,9 +1620,10 @@ export class MemoryProtocolService implements ProtocolService {
     prizePoolUsdc: number;
     communityIds: string[];
     jupiterMarketIds?: string[];
+    customMarkets?: Array<{ question: string; imageUrl?: string }>;
   }): Promise<BattleView> {
     let marketIds = params.jupiterMarketIds ?? [];
-    if (marketIds.length === 0) {
+    if (marketIds.length === 0 && !params.customMarkets?.length) {
       const trending = await this.jupiter.listMarkets({ limit: 5 });
       marketIds = trending.map((m) => m.id);
     }
