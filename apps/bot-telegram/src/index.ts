@@ -289,7 +289,7 @@ bot.command('start', async (ctx) => {
           `🪐 <b>Social Prediction Protocol</b>`,
           `<i>Trade live crypto, esports, sports &amp; community markets right inside this group — gasless on Solana.</i>`,
           ``,
-          `💵 Your Balance: <b>$${profile.balanceUsdc.toLocaleString()} USDC</b>`,
+          `💵 Your Balance: <b>$${profile.balanceUsdc.toLocaleString('en-US')} USDC</b>`,
           `📈 Stats: <b>${profile.totalTrades}</b> trades · <b>${profile.accuracyPercent}%</b> accuracy`,
           ``,
           `<b>What you can do here:</b>`,
@@ -331,7 +331,7 @@ bot.command('start', async (ctx) => {
         `🪐 <b>Welcome to Social Prediction Protocol</b>`,
         `<i>Your gasless Solana prediction market wallet for Telegram &amp; Discord communities.</i>`,
         ``,
-        `💵 Balance: <b>$${profile.balanceUsdc.toLocaleString()} USDC</b>`,
+        `💵 Balance: <b>$${profile.balanceUsdc.toLocaleString('en-US')} USDC</b>`,
         `🔑 Wallet: <code>${profile.managedPubkey}</code> · <a href="${walletSolscanUrl}">Solscan</a>`,
         ``,
         `<b>Get started in 3 steps:</b>`,
@@ -364,7 +364,7 @@ async function handleBalance(ctx: Context) {
     await ctx.reply(
       [
         `👤 <b>${p.displayName}</b>`,
-        `💵 Balance: <b>$${p.balanceUsdc.toLocaleString()} USDC</b>`,
+        `💵 Balance: <b>$${p.balanceUsdc.toLocaleString('en-US')} USDC</b>`,
         `📊 Trades: <b>${p.totalTrades}</b> · Wins: <b>${p.winCount}</b> (${p.accuracyPercent}%)`,
         ...(inGroup
           ? [`<i>Message me in DM for /deposit, /withdraw, or /export.</i>`]
@@ -409,7 +409,7 @@ bot.command('deposit', async (ctx) => {
         `Send Solana USDC (or SOL for gas) to your managed wallet:`,
         `<code>${p.managedPubkey}</code>`,
         ``,
-        `💵 Current Balance: <b>$${p.balanceUsdc.toLocaleString()} USDC</b>`,
+        `💵 Current Balance: <b>$${p.balanceUsdc.toLocaleString('en-US')} USDC</b>`,
         `<i>Using paper-trading mode? Run /faucet for 1,000 Test USDC.</i>`,
       ].join('\n'),
       { parse_mode: 'HTML' },
@@ -448,9 +448,9 @@ bot.command('withdraw', async (ctx) => {
     await ctx.reply(
       [
         `✅ <b>Withdrawal Confirmed</b>`,
-        `💸 Amount: <b>$${res.amountUsdc.toLocaleString()} USDC</b>`,
+        `💸 Amount: <b>$${res.amountUsdc.toLocaleString('en-US')} USDC</b>`,
         `📬 To: <code>${res.destinationAddress}</code>`,
-        `💵 New Balance: <b>$${res.newBalanceUsdc.toLocaleString()} USDC</b>`,
+        `💵 New Balance: <b>$${res.newBalanceUsdc.toLocaleString('en-US')} USDC</b>`,
         txLine,
       ].join('\n'),
       { parse_mode: 'HTML', link_preview_options: { is_disabled: true } },
@@ -579,7 +579,7 @@ bot.command('tip', async (ctx) => {
       ? ` · <a href="${res.explorerUrl}">View on Solscan</a>`
       : '';
     await ctx.reply(
-      `💸 ${mentionUser(ctx)} tipped <b>$${res.amountUsdc.toLocaleString()} USDC</b> to <b>${recipientLabel}</b>${txNote}`,
+      `💸 ${mentionUser(ctx)} tipped <b>$${res.amountUsdc.toLocaleString('en-US')} USDC</b> to <b>${recipientLabel}</b>${txNote}`,
       { parse_mode: 'HTML', link_preview_options: { is_disabled: true } },
     );
   } catch (err) {
@@ -604,7 +604,7 @@ bot.command('faucet', async (ctx) => {
       ? `\n🔗 <a href="${res.explorerUrl}">View on Solscan</a>`
       : '';
     await ctx.reply(
-      `✅ Minted <b>$${res.creditedUsdc.toLocaleString()} Test USDC</b>!\n💵 New balance: <b>$${res.newBalanceUsdc.toLocaleString()} USDC</b>${txNote}`,
+      `✅ Minted <b>$${res.creditedUsdc.toLocaleString('en-US')} Test USDC</b>!\n💵 New balance: <b>$${res.newBalanceUsdc.toLocaleString('en-US')} USDC</b>${txNote}`,
       { parse_mode: 'HTML', link_preview_options: { is_disabled: true } },
     );
   } catch (err) {
@@ -773,14 +773,14 @@ bot.command('portfolio', async (ctx) => {
     const { profile, positions } = await api.getPortfolio(actor);
     if (positions.length === 0) {
       await ctx.reply(
-        `💼 Balance: <b>$${profile.balanceUsdc.toLocaleString()} USDC</b>\nNo open positions yet. Run /markets to trade!`,
+        `💼 Balance: <b>$${profile.balanceUsdc.toLocaleString('en-US')} USDC</b>\nNo open positions yet. Run /markets to trade!`,
         { parse_mode: 'HTML' },
       );
       return;
     }
 
     const lines = [
-      `💼 <b>Portfolio</b> — Balance: <b>$${profile.balanceUsdc.toLocaleString()} USDC</b>`,
+      `💼 <b>Portfolio</b> — Balance: <b>$${profile.balanceUsdc.toLocaleString('en-US')} USDC</b>`,
       ``,
       ...positions.map((p) => {
         const badge = p.side === 'yes' ? '✅ YES' : '❌ NO';
@@ -820,7 +820,7 @@ bot.command('leaderboard', async (ctx) => {
       ``,
       ...entries.map(
         (e) =>
-          `${e.rank}. <b>${e.displayName}</b> — ${e.accuracyPercent}% accuracy · $${e.totalVolume.toLocaleString()} vol (${e.totalTrades} trades)`,
+          `${e.rank}. <b>${e.displayName}</b> — ${e.accuracyPercent}% accuracy · $${e.totalVolume.toLocaleString('en-US')} vol (${e.totalTrades} trades)`,
       ),
     ];
     await ctx.reply(lines.join('\n'), { parse_mode: 'HTML' });
@@ -981,7 +981,7 @@ bot.on('callback_query:data', async (ctx) => {
             `Send Solana USDC to your managed wallet:`,
             `<code>${p.managedPubkey}</code>`,
             ``,
-            `💵 Current Balance: <b>$${p.balanceUsdc.toLocaleString()} USDC</b>`,
+            `💵 Current Balance: <b>$${p.balanceUsdc.toLocaleString('en-US')} USDC</b>`,
             `<i>Testing on Devnet? Tap Claim 1,000 Test USDC or run /faucet.</i>`,
           ].join('\n'),
           { parse_mode: 'HTML' },
@@ -1036,7 +1036,7 @@ bot.on('callback_query:data', async (ctx) => {
             ? `\n🔗 <a href="${res.explorerUrl}">View on Solscan</a>`
             : '';
           await ctx.reply(
-            `✅ Minted <b>$${res.creditedUsdc.toLocaleString()} Test USDC</b>!\n💵 New balance: <b>$${res.newBalanceUsdc.toLocaleString()} USDC</b>${txNote}`,
+            `✅ Minted <b>$${res.creditedUsdc.toLocaleString('en-US')} Test USDC</b>!\n💵 New balance: <b>$${res.newBalanceUsdc.toLocaleString('en-US')} USDC</b>${txNote}`,
             { parse_mode: 'HTML', link_preview_options: { is_disabled: true } },
           );
         } catch (err) {
@@ -1134,13 +1134,13 @@ bot.on('callback_query:data', async (ctx) => {
         const { profile, positions } = await api.getPortfolio(actor);
         if (positions.length === 0) {
           await ctx.reply(
-            `💼 Balance: <b>$${profile.balanceUsdc.toLocaleString()} USDC</b>\nNo open positions yet. Tap Browse Markets or run /markets to trade!`,
+            `💼 Balance: <b>$${profile.balanceUsdc.toLocaleString('en-US')} USDC</b>\nNo open positions yet. Tap Browse Markets or run /markets to trade!`,
             { parse_mode: 'HTML' },
           );
           return;
         }
         const lines = [
-          `💼 <b>Portfolio</b> — Balance: <b>$${profile.balanceUsdc.toLocaleString()} USDC</b>`,
+          `💼 <b>Portfolio</b> — Balance: <b>$${profile.balanceUsdc.toLocaleString('en-US')} USDC</b>`,
           ``,
           ...positions.map((p) => {
             const badge = p.side === 'yes' ? '✅ YES' : '❌ NO';
@@ -1167,7 +1167,7 @@ bot.on('callback_query:data', async (ctx) => {
           ``,
           ...entries.map(
             (e) =>
-              `${e.rank}. <b>${escapeHtml(e.displayName)}</b> — ${e.accuracyPercent}% accuracy · $${e.totalVolume.toLocaleString()} vol (${e.totalTrades} trades)`,
+              `${e.rank}. <b>${escapeHtml(e.displayName)}</b> — ${e.accuracyPercent}% accuracy · $${e.totalVolume.toLocaleString('en-US')} vol (${e.totalTrades} trades)`,
           ),
         ];
         await ctx.reply(lines.join('\n'), { parse_mode: 'HTML' });
@@ -1431,7 +1431,7 @@ bot.on('callback_query:data', async (ctx) => {
         ? ` · <a href="${res.explorerUrl}">View on Solscan</a>`
         : '';
       await ctx.reply(
-        `✅ ${mentionUser(ctx)} claimed <b>$${res.payoutUsdc.toLocaleString()} USDC</b> on <code>#${shortId}</code>${txNote}`,
+        `✅ ${mentionUser(ctx)} claimed <b>$${res.payoutUsdc.toLocaleString('en-US')} USDC</b> on <code>#${shortId}</code>${txNote}`,
         { parse_mode: 'HTML', link_preview_options: { is_disabled: true } },
       );
       return;

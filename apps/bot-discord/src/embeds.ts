@@ -60,7 +60,7 @@ export function buildMarketEmbed(
     .addFields(
       {
         name: 'Volume',
-        value: `$${market.totalVolume.toLocaleString()}`,
+        value: `$${market.totalVolume.toLocaleString('en-US')}`,
         inline: true,
       },
       {
@@ -244,7 +244,7 @@ export function buildBattleEmbed(battle: BattleView): EmbedBuilder {
       ? ['No communities have entered yet. Admins can join via **Dashboard → Battles** or click **Join** below!']
       : battle.standings.map((s) => {
           const prefix = medals[s.rank - 1] ?? `${s.rank}.`;
-          return `${prefix} **${s.communityName}** (${s.platform.toUpperCase()}) — **${s.accuracyPercent}%** accuracy · $${s.totalVolume.toLocaleString()} vol · ${s.activeTraders} traders`;
+          return `${prefix} **${s.communityName}** (${s.platform.toUpperCase()}) — **${s.accuracyPercent}%** accuracy · $${s.totalVolume.toLocaleString('en-US')} vol · ${s.activeTraders} traders`;
         });
 
   const marketLines =
@@ -265,7 +265,7 @@ export function buildBattleEmbed(battle: BattleView): EmbedBuilder {
       [
         battle.description || '',
         battle.prizePoolUsdc > 0
-          ? `💰 Prize Pool: **$${battle.prizePoolUsdc.toLocaleString()} USDC**`
+          ? `💰 Prize Pool: **$${battle.prizePoolUsdc.toLocaleString('en-US')} USDC**`
           : '',
         `🎯 **How to Win:** ${
           battle.winCriteria ||

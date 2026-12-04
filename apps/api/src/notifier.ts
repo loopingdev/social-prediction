@@ -177,7 +177,7 @@ export class ResultNotifier {
       ``,
       outcomeBanner,
       `📅 Resolution Date: <b>${resolveDate}</b>`,
-      `💰 Total Volume: <b>$${market.totalVolume.toLocaleString()}</b>${solscanHtml}`,
+      `💰 Total Volume: <b>$${market.totalVolume.toLocaleString('en-US')}</b>${solscanHtml}`,
       ``,
       `Check /portfolio to view your results or claim winnings!`,
     ].join('\n');
@@ -212,7 +212,7 @@ export class ResultNotifier {
               ? '🚫 **CANCELLED — 100% Refund Available**'
               : `🏆 **${outcomeText}**`,
             `📅 Resolution Date: **${resolveDate}**`,
-            `💰 Total Volume: **$${market.totalVolume.toLocaleString()}**${solscanMd}`,
+            `💰 Total Volume: **$${market.totalVolume.toLocaleString('en-US')}**${solscanMd}`,
             '',
             'Run `/portfolio` or click below to claim winnings!',
           ].join('\n'),
@@ -287,11 +287,11 @@ export class ResultNotifier {
 
     const bondHtml =
       disputeBondUsdc > 0
-        ? `🛡️ Dispute Bond: <b>$${disputeBondUsdc.toLocaleString()} USDC</b> (refunded if overturned)`
+        ? `🛡️ Dispute Bond: <b>$${disputeBondUsdc.toLocaleString('en-US')} USDC</b> (refunded if overturned)`
         : '';
     const bondMd =
       disputeBondUsdc > 0
-        ? `🛡️ Dispute Bond: **$${disputeBondUsdc.toLocaleString()} USDC** (refunded if overturned)`
+        ? `🛡️ Dispute Bond: **$${disputeBondUsdc.toLocaleString('en-US')} USDC** (refunded if overturned)`
         : '';
 
     const tgText = [
@@ -303,7 +303,7 @@ export class ResultNotifier {
       `📌 Proposed Outcome: <b>${escapeHtml(outcomeLabel.toUpperCase())}</b>`,
       `🕒 Challenge Window Ends: <b>${challengeEnds}</b>`,
       bondHtml,
-      `💰 Total Volume: <b>$${market.totalVolume.toLocaleString()}</b>${solscanHtml}`,
+      `💰 Total Volume: <b>$${market.totalVolume.toLocaleString('en-US')}</b>${solscanHtml}`,
       ``,
       `Disagree with this outcome? Traders holding a position can tap <b>⚠️ Dispute Outcome</b> below or run <code>/dispute ${market.shortId} &lt;reason&gt;</code> before the challenge window closes.`,
     ]
@@ -337,7 +337,7 @@ export class ResultNotifier {
             `📌 Proposed Outcome: **${outcomeLabel.toUpperCase()}**`,
             `🕒 Challenge Window Ends: **${challengeEnds}**`,
             bondMd,
-            `💰 Total Volume: **$${market.totalVolume.toLocaleString()}**${solscanMd}`,
+            `💰 Total Volume: **$${market.totalVolume.toLocaleString('en-US')}**${solscanMd}`,
             '',
             `Disagree? Traders holding a position can click **⚠️ Dispute Outcome** below or run \`/dispute id:${market.shortId} reason:<your reason>\`.`,
           ]
@@ -480,11 +480,11 @@ export class ResultNotifier {
 
     const prizeHtml =
       params.prizePoolUsdc > 0
-        ? `💰 Prize Pool: <b>$${params.prizePoolUsdc.toLocaleString()} USDC</b>`
+        ? `💰 Prize Pool: <b>$${params.prizePoolUsdc.toLocaleString('en-US')} USDC</b>`
         : `🏆 Prize: <b>Community Bragging Rights</b>`;
     const prizeMd =
       params.prizePoolUsdc > 0
-        ? `💰 Prize Pool: **$${params.prizePoolUsdc.toLocaleString()} USDC**`
+        ? `💰 Prize Pool: **$${params.prizePoolUsdc.toLocaleString('en-US')} USDC**`
         : `🏆 Prize: **Community Bragging Rights**`;
 
     const criteriaText =
@@ -631,15 +631,15 @@ export class ResultNotifier {
     const rewardHtml =
       params.prizePoolUsdc > 0
         ? params.rewardedTraders > 0
-          ? `💰 Prize Pool: <b>$${params.prizePoolUsdc.toLocaleString()} USDC</b> distributed to <b>${params.rewardedTraders}</b> member(s) (<i>${weightLabel}</i>)`
-          : `💰 Prize Pool: <b>$${params.prizePoolUsdc.toLocaleString()} USDC</b> awarded to <b>${escapeHtml(params.winnerCommunityName)}</b>.`
+          ? `💰 Prize Pool: <b>$${params.prizePoolUsdc.toLocaleString('en-US')} USDC</b> distributed to <b>${params.rewardedTraders}</b> member(s) (<i>${weightLabel}</i>)`
+          : `💰 Prize Pool: <b>$${params.prizePoolUsdc.toLocaleString('en-US')} USDC</b> awarded to <b>${escapeHtml(params.winnerCommunityName)}</b>.`
         : `🏆 Bragging rights awarded to <b>${escapeHtml(params.winnerCommunityName)}</b>.`;
 
     const rewardMd =
       params.prizePoolUsdc > 0
         ? params.rewardedTraders > 0
-          ? `💰 Prize Pool: **$${params.prizePoolUsdc.toLocaleString()} USDC** distributed to **${params.rewardedTraders}** member(s) (*${weightLabel}*)`
-          : `💰 Prize Pool: **$${params.prizePoolUsdc.toLocaleString()} USDC** awarded to **${params.winnerCommunityName}**.`
+          ? `💰 Prize Pool: **$${params.prizePoolUsdc.toLocaleString('en-US')} USDC** distributed to **${params.rewardedTraders}** member(s) (*${weightLabel}*)`
+          : `💰 Prize Pool: **$${params.prizePoolUsdc.toLocaleString('en-US')} USDC** awarded to **${params.winnerCommunityName}**.`
         : `🏆 Bragging rights awarded to **${params.winnerCommunityName}**.`;
 
     const payoutLinesHtml =
@@ -649,7 +649,7 @@ export class ResultNotifier {
             `💸 <b>Winner Payouts:</b>`,
             ...params.payouts.slice(0, 15).map(
               (p) =>
-                `• <b>${escapeHtml(p.label)}</b> won <b>$${p.amountUsdc.toFixed(2)} USDC</b> (${p.sharePercent.toFixed(1)}% of $${params.prizePoolUsdc.toLocaleString()})`,
+                `• <b>${escapeHtml(p.label)}</b> won <b>$${p.amountUsdc.toFixed(2)} USDC</b> (${p.sharePercent.toFixed(1)}% of $${params.prizePoolUsdc.toLocaleString('en-US')})`,
             ),
             ...(params.payouts.length > 15
               ? [`• <i>...and ${params.payouts.length - 15} more member(s)</i>`]
@@ -664,7 +664,7 @@ export class ResultNotifier {
             '💸 **Winner Payouts:**',
             ...params.payouts.slice(0, 15).map(
               (p) =>
-                `• **${p.label}** won **$${p.amountUsdc.toFixed(2)} USDC** (${p.sharePercent.toFixed(1)}% of $${params.prizePoolUsdc.toLocaleString()})`,
+                `• **${p.label}** won **$${p.amountUsdc.toFixed(2)} USDC** (${p.sharePercent.toFixed(1)}% of $${params.prizePoolUsdc.toLocaleString('en-US')})`,
             ),
             ...(params.payouts.length > 15
               ? [`• *...and ${params.payouts.length - 15} more member(s)*`]

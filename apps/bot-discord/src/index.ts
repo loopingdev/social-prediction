@@ -206,7 +206,7 @@ async function handleSlashCommand(interaction: ChatInputCommandInteraction) {
         ephemeral: true,
         content: [
           `👤 **${p.displayName}**`,
-          `💵 Balance: **$${p.balanceUsdc.toLocaleString()} USDC**`,
+          `💵 Balance: **$${p.balanceUsdc.toLocaleString('en-US')} USDC**`,
           `📊 Trades: **${p.totalTrades}** · Wins: **${p.winCount}** (${p.accuracyPercent}%)`,
           `🔑 Managed Wallet: \`${p.managedPubkey}\``,
           p.externalPubkey ? `🦊 Linked Wallet: \`${p.externalPubkey}\`` : '',
@@ -232,7 +232,7 @@ async function handleSlashCommand(interaction: ChatInputCommandInteraction) {
         amountUsdc,
       });
       await interaction.editReply({
-        content: `💸 <@${interaction.user.id}> tipped **$${res.amountUsdc.toLocaleString()} USDC** to <@${targetUser.id}>${solscanLink(res.explorerUrl)}`,
+        content: `💸 <@${interaction.user.id}> tipped **$${res.amountUsdc.toLocaleString('en-US')} USDC** to <@${targetUser.id}>${solscanLink(res.explorerUrl)}`,
       });
       return;
     }
@@ -242,7 +242,7 @@ async function handleSlashCommand(interaction: ChatInputCommandInteraction) {
       try {
         const res = await api.claimFaucet(actor);
         await interaction.editReply({
-          content: `✅ Minted **$${res.creditedUsdc.toLocaleString()} Test USDC**! New balance: **$${res.newBalanceUsdc.toLocaleString()} USDC**${solscanLink(res.explorerUrl)}`,
+          content: `✅ Minted **$${res.creditedUsdc.toLocaleString('en-US')} Test USDC**! New balance: **$${res.newBalanceUsdc.toLocaleString('en-US')} USDC**${solscanLink(res.explorerUrl)}`,
         });
       } catch (err) {
         if (
@@ -482,7 +482,7 @@ async function handleSlashCommand(interaction: ChatInputCommandInteraction) {
       if (positions.length === 0) {
         await interaction.reply({
           ephemeral: true,
-          content: `💼 Balance: **$${profile.balanceUsdc.toLocaleString()} USDC**\nNo open positions yet. Run \`/markets\` to trade!`,
+          content: `💼 Balance: **$${profile.balanceUsdc.toLocaleString('en-US')} USDC**\nNo open positions yet. Run \`/markets\` to trade!`,
         });
         return;
       }
@@ -496,7 +496,7 @@ async function handleSlashCommand(interaction: ChatInputCommandInteraction) {
       await interaction.reply({
         ephemeral: true,
         content: [
-          `💼 **Portfolio** — Balance: **$${profile.balanceUsdc.toLocaleString()} USDC**`,
+          `💼 **Portfolio** — Balance: **$${profile.balanceUsdc.toLocaleString('en-US')} USDC**`,
           '',
           ...lines,
         ].join('\n'),
@@ -517,7 +517,7 @@ async function handleSlashCommand(interaction: ChatInputCommandInteraction) {
       }
       const lines = entries.map(
         (e) =>
-          `${e.rank}. **${e.displayName}** — ${e.accuracyPercent}% accuracy · $${e.totalVolume.toLocaleString()} vol (${e.totalTrades} trades)`,
+          `${e.rank}. **${e.displayName}** — ${e.accuracyPercent}% accuracy · $${e.totalVolume.toLocaleString('en-US')} vol (${e.totalTrades} trades)`,
       );
       await interaction.reply(
         `🏆 **${scope === 'global' ? 'Global' : 'Community'} Leaderboard**\n\n${lines.join('\n')}`,
@@ -597,7 +597,7 @@ async function handleSlashCommand(interaction: ChatInputCommandInteraction) {
           `Send Solana USDC to your managed wallet:`,
           `\`${p.managedPubkey}\``,
           ``,
-          `💵 Current Balance: **$${p.balanceUsdc.toLocaleString()} USDC**`,
+          `💵 Current Balance: **$${p.balanceUsdc.toLocaleString('en-US')} USDC**`,
           `*On Devnet? Run \`/faucet\` for 1,000 Test USDC.*`,
         ].join('\n'),
       });
@@ -614,9 +614,9 @@ async function handleSlashCommand(interaction: ChatInputCommandInteraction) {
       await interaction.editReply({
         content: [
           `✅ **Withdrawal Confirmed**`,
-          `💸 Amount: **$${res.amountUsdc.toLocaleString()} USDC**`,
+          `💸 Amount: **$${res.amountUsdc.toLocaleString('en-US')} USDC**`,
           `📬 To: \`${res.destinationAddress}\``,
-          `💵 New Balance: **$${res.newBalanceUsdc.toLocaleString()} USDC**${solscanLink(res.explorerUrl)}`,
+          `💵 New Balance: **$${res.newBalanceUsdc.toLocaleString('en-US')} USDC**${solscanLink(res.explorerUrl)}`,
         ].join('\n'),
       });
       return;
@@ -727,7 +727,7 @@ async function handleButton(interaction: ButtonInteraction) {
       });
     }
     await interaction.followUp({
-      content: `✅ <@${interaction.user.id}> bought **${result.sharesOut.toFixed(1)} ${sideLabel}** on \`#${shortId}\` for $${result.amountUsdc} (Balance: $${result.newBalanceUsdc.toLocaleString()} USDC)${txNote}`,
+      content: `✅ <@${interaction.user.id}> bought **${result.sharesOut.toFixed(1)} ${sideLabel}** on \`#${shortId}\` for $${result.amountUsdc} (Balance: $${result.newBalanceUsdc.toLocaleString('en-US')} USDC)${txNote}`,
     });
     return;
   }
@@ -790,7 +790,7 @@ async function handleButton(interaction: ButtonInteraction) {
     const shortId = data.slice('claim:'.length);
     const res = await api.claimWinnings(actor, shortId);
     await interaction.editReply({
-      content: `✅ Claimed **$${res.payoutUsdc.toLocaleString()} USDC** on \`#${shortId}\`! New balance: **$${res.newBalanceUsdc.toLocaleString()} USDC**${solscanLink(res.explorerUrl)}`,
+      content: `✅ Claimed **$${res.payoutUsdc.toLocaleString('en-US')} USDC** on \`#${shortId}\`! New balance: **$${res.newBalanceUsdc.toLocaleString('en-US')} USDC**${solscanLink(res.explorerUrl)}`,
     });
     return;
   }

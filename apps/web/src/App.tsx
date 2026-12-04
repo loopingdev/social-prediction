@@ -1341,7 +1341,7 @@ export function App() {
                           <span>
                             Vol{' '}
                             <strong style={{ color: 'var(--text-secondary)' }}>
-                              ${m.totalVolume.toLocaleString()}
+                              ${m.totalVolume.toLocaleString('en-US')}
                             </strong>
                           </span>
                           <span>
@@ -1575,7 +1575,7 @@ export function App() {
                           </span>
                         </div>
                         <div className="meta-row">
-                          <span>Vol ${m.totalVolume.toLocaleString()}</span>
+                          <span>Vol ${m.totalVolume.toLocaleString('en-US')}</span>
                           <span>Resolves {formatResolutionDate(m.closesAt)}</span>
                         </div>
                         <div className="actions-row">
@@ -1652,7 +1652,7 @@ export function App() {
                       </div>
                       <div className="question">{m.question}</div>
                       <div className="meta-row">
-                        <span>Vol ${m.totalVolume.toLocaleString()}</span>
+                        <span>Vol ${m.totalVolume.toLocaleString('en-US')}</span>
                         <span>Resolves {formatResolutionDate(m.closesAt)}</span>
                       </div>
                       {m.status === 'proposed' && (
@@ -1755,7 +1755,7 @@ export function App() {
                             </span>
                             {b.prizePoolUsdc > 0 && (
                               <span className="badge badge-yes tabular">
-                                ${b.prizePoolUsdc.toLocaleString()} USDC Prize
+                                ${b.prizePoolUsdc.toLocaleString('en-US')} USDC Prize
                               </span>
                             )}
                             <span className="badge tabular">
@@ -1841,7 +1841,7 @@ export function App() {
                               </span>
                               <span>
                                 {s.accuracyPercent}% · $
-                                {s.totalVolume.toLocaleString()}
+                                {s.totalVolume.toLocaleString('en-US')}
                               </span>
                             </div>
                           ))}
@@ -1897,7 +1897,7 @@ export function App() {
                           <td className="tabular">{e.accuracyPercent}%</td>
                           <td className="tabular">{e.totalTrades}</td>
                           <td className="tabular">
-                            ${e.totalVolume.toLocaleString()}
+                            ${e.totalVolume.toLocaleString('en-US')}
                           </td>
                         </tr>
                       ))}
@@ -2555,7 +2555,7 @@ export function App() {
                                   }}
                                 >
                                   {m.yesLabel || 'YES'} {m.odds.yesPercent}% ·
-                                  Vol ${m.totalVolume.toLocaleString()}
+                                  Vol ${m.totalVolume.toLocaleString('en-US')}
                                 </span>
                               </div>
                               <div style={{ fontSize: 13 }}>{m.question}</div>
@@ -2658,7 +2658,7 @@ export function App() {
                             {b.status.toUpperCase()}
                           </span>
                           <span className="badge badge-info tabular">
-                            Prize: ${b.prizePoolUsdc.toLocaleString()} USDC
+                            Prize: ${b.prizePoolUsdc.toLocaleString('en-US')} USDC
                           </span>
                           <span className="badge tabular">
                             {b.marketCount} markets
@@ -2686,7 +2686,7 @@ export function App() {
                               </span>
                               <span>
                                 {s.accuracyPercent}% · $
-                                {s.totalVolume.toLocaleString()} ·{' '}
+                                {s.totalVolume.toLocaleString('en-US')} ·{' '}
                                 {s.activeTraders} traders
                               </span>
                             </div>
@@ -2920,7 +2920,7 @@ export function App() {
                       <div className="question">{m.question}</div>
 
                       <div className="meta-row">
-                        <span>Vol ${m.totalVolume.toLocaleString()}</span>
+                        <span>Vol ${m.totalVolume.toLocaleString('en-US')}</span>
                         <span>Resolves {formatResolutionDate(m.closesAt)}</span>
                       </div>
 

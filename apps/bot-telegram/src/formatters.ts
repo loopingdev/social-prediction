@@ -87,7 +87,7 @@ export function formatMarketCard(
     `${oddsBar(market.odds.yesPercent)}`,
     `${isH2H ? '🔵' : '✅'} <b>${escapeHtml(yesLabel)} ${market.odds.yesPercent}%</b> ($${market.yesPrice.toFixed(2)})  |  ${isH2H ? '🔴' : '❌'} <b>${escapeHtml(noLabel)} ${market.odds.noPercent}%</b> ($${market.noPrice.toFixed(2)})`,
     ``,
-    `💰 Volume: <b>$${market.totalVolume.toLocaleString()}</b>`,
+    `💰 Volume: <b>$${market.totalVolume.toLocaleString('en-US')}</b>`,
     `📅 Resolves: <b>${formatResolutionDate(market.closesAt)}</b>${statusLine}${pageLine}`,
   ]
     .filter((l, i) => l !== '' || i === 2 || i === 4 || i === 7)
@@ -145,7 +145,7 @@ export function formatBattleCard(battle: BattleView): string {
     `<b>${escapeHtml(battle.title)}</b>`,
     battle.description ? `<i>${escapeHtml(battle.description)}</i>` : '',
     battle.prizePoolUsdc > 0
-      ? `💰 Prize Pool: <b>$${battle.prizePoolUsdc.toLocaleString()} USDC</b>`
+      ? `💰 Prize Pool: <b>$${battle.prizePoolUsdc.toLocaleString('en-US')} USDC</b>`
       : '',
     `🎯 <b>How to Win:</b> ${escapeHtml(
       battle.winCriteria ||
@@ -170,7 +170,7 @@ export function formatBattleCard(battle: BattleView): string {
     for (const s of battle.standings) {
       const prefix = medals[s.rank - 1] ?? `${s.rank}.`;
       lines.push(
-        `${prefix} <b>${escapeHtml(s.communityName)}</b> (${s.platform.toUpperCase()}) — <b>${s.accuracyPercent}%</b> accuracy · $${s.totalVolume.toLocaleString()} vol · ${s.activeTraders} traders`,
+        `${prefix} <b>${escapeHtml(s.communityName)}</b> (${s.platform.toUpperCase()}) — <b>${s.accuracyPercent}%</b> accuracy · $${s.totalVolume.toLocaleString('en-US')} vol · ${s.activeTraders} traders`,
       );
     }
   }
