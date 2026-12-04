@@ -132,7 +132,17 @@ export function App() {
   const [battlePrize, setBattlePrize] = useState('500');
   const [battleDays, setBattleDays] = useState('7');
   const [battleCommunityIds, setBattleCommunityIds] = useState<string[]>([]);
-  const [battleMarketIds, setBattleMarketIds] = useState<string[]>([]);
+  const [selectedBattleMarkets, setSelectedBattleMarkets] = useState<
+    MarketSummary[]
+  >([]);
+  const [battleMarketSearch, setBattleMarketSearch] = useState('');
+  const [battleMarketCategory, setBattleMarketCategory] = useState<
+    MarketCategory | 'all'
+  >('all');
+  const [battleMarketResults, setBattleMarketResults] = useState<
+    MarketSummary[]
+  >([]);
+  const [battleMarketLoading, setBattleMarketLoading] = useState(false);
   const [addCommByBattle, setAddCommByBattle] = useState<Record<string, string>>(
     {},
   );
@@ -276,18 +286,18 @@ export function App() {
     if (tab === 'admin' || tab === 'admin-communities') {
       setLoading(true);
       try {
-        const [allComms, bList, jupList] = await Promise.all([
+        const [allComms, bList, mktList] = await Promise.all([
           dashboardApi.listAllCommunities(),
           dashboardApi.listBattles(),
-          adminActor
-            ? dashboardApi
-                .listMarkets(adminActor, { filter: 'trending', limit: 12 })
-                .catch(() => [])
+          tab === 'admin'
+            ? dashboardApi.adminSearchMarkets({ limit: 12 }).catch(() => [])
             : Promise.resolve([]),
         ]);
         setAllCommunities(allComms);
         setBattles(bList);
-        if (jupList.length > 0) setJupiterMarkets(jupList);
+        if (tab === 'admin' && mktList.length > 0) {
+          setBattleMarketResults(mktList);
+        }
       } catch (err) {
         showToast(
           err instanceof Error ? err.message : 'Failed to load admin data',
@@ -583,10 +593,49 @@ export function App() {
     }
   };
 
+  const runBattleMarketSearch = async (
+    queryOverride?: string,
+    categoryOverride?: MarketCategory | 'all',
+  ) => {
+    const q = (queryOverride ?? battleMarketSearch).trim();
+    const cat = categoryOverride ?? battleMarketCategory;
+    setBattleMarketLoading(true);
+    try {
+      const list = await dashboardApi.adminSearchMarkets({
+        query: q || undefined,
+        category: !q && cat !== 'all' ? cat : undefined,
+        limit: 12,
+      });
+      setBattleMarketResults(list);
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Failed to search markets',
+        true,
+      );
+    } finally {
+      setBattleMarketLoading(false);
+    }
+  };
+
+  const toggleBattleMarket = (market: MarketSummary) => {
+    setSelectedBattleMarkets((prev) =>
+      prev.some((m) => m.id === market.id)
+        ? prev.filter((m) => m.id !== market.id)
+        : [...prev, market],
+    );
+  };
+
   const handleAdminCreateBattle = async (e: React.FormEvent) => {
     e.preventDefault();
     if (battleTitle.trim().length < 4) {
       showToast('Battle title must be at least 4 characters', true);
+      return;
+    }
+    if (selectedBattleMarkets.length === 0) {
+      showToast(
+        'Please search and select at least 1 eligible market for this battle',
+        true,
+      );
       return;
     }
     try {
@@ -596,14 +645,12 @@ export function App() {
         durationDays: Number(battleDays) || 7,
         prizePoolUsdc: Number(battlePrize) || 0,
         communityIds: battleCommunityIds,
-        ...(battleMarketIds.length > 0
-          ? { jupiterMarketIds: battleMarketIds }
-          : {}),
+        jupiterMarketIds: selectedBattleMarkets.map((m) => m.id),
       });
       setBattleTitle('');
       setBattleDesc('');
       setBattleCommunityIds([]);
-      setBattleMarketIds([]);
+      setSelectedBattleMarkets([]);
       showToast(
         created.broadcastSent
           ? `Battle "${created.title}" created & announced to ${created.broadcastSent} community(ies)`
@@ -2199,47 +2246,226 @@ export function App() {
                   </div>
                 </div>
 
-                {jupiterMarkets.length > 0 && (
-                  <div>
-                    <div
-                      style={{
-                        fontSize: 12,
-                        color: 'var(--text-muted)',
-                        marginBottom: 8,
-                      }}
-                    >
-                      Select specific battle markets (optional — leave unselected
-                      to auto-attach top 5 trending markets):
-                    </div>
-                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                      {jupiterMarkets.slice(0, 10).map((m) => {
-                        const checked = battleMarketIds.includes(m.id);
-                        return (
-                          <button
-                            key={m.id}
-                            type="button"
-                            className={`btn ${checked ? 'btn-primary' : ''}`}
-                            style={{ fontSize: 12 }}
-                            onClick={() =>
-                              setBattleMarketIds((prev) =>
-                                prev.includes(m.id)
-                                  ? prev.filter((id) => id !== m.id)
-                                  : [...prev, m.id],
-                              )
-                            }
-                          >
-                            #{m.shortId} · {m.question.slice(0, 42)}
-                            {m.question.length > 42 ? '…' : ''}
-                          </button>
-                        );
-                      })}
-                    </div>
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 10,
+                    padding: 12,
+                    borderRadius: 8,
+                    border: '1px solid var(--border)',
+                    background: 'var(--bg-elevated)',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      flexWrap: 'wrap',
+                      gap: 8,
+                    }}
+                  >
+                    <span style={{ fontSize: 13, fontWeight: 600 }}>
+                      Eligible Battle Markets ({selectedBattleMarkets.length}{' '}
+                      selected)
+                    </span>
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                      Search &amp; choose the exact markets communities will
+                      compete on
+                    </span>
                   </div>
-                )}
+
+                  {selectedBattleMarkets.length > 0 && (
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      {selectedBattleMarkets.map((m) => (
+                        <span
+                          key={m.id}
+                          className="badge badge-yes"
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 6,
+                            padding: '4px 8px',
+                            fontSize: 12,
+                          }}
+                        >
+                          <span className="mono">#{m.shortId}</span>
+                          <span>
+                            {m.question.slice(0, 48)}
+                            {m.question.length > 48 ? '…' : ''}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => toggleBattleMarket(m)}
+                            style={{
+                              background: 'none',
+                              border: 'none',
+                              color: 'inherit',
+                              cursor: 'pointer',
+                              padding: 0,
+                              display: 'inline-flex',
+                            }}
+                            title="Remove market"
+                          >
+                            <X size={12} />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {(
+                      [
+                        ['all', 'Trending'],
+                        ['crypto', 'Crypto'],
+                        ['esports', 'Esports'],
+                        ['sports', 'Sports'],
+                        ['politics', 'Politics'],
+                        ['economics', 'Economics'],
+                        ['tech', 'Tech'],
+                        ['culture', 'Culture'],
+                      ] as Array<[MarketCategory | 'all', string]>
+                    ).map(([catVal, label]) => (
+                      <button
+                        key={catVal}
+                        type="button"
+                        className={`btn ${
+                          battleMarketCategory === catVal ? 'btn-primary' : ''
+                        }`}
+                        style={{ fontSize: 11, padding: '4px 9px' }}
+                        onClick={() => {
+                          setBattleMarketCategory(catVal);
+                          setBattleMarketSearch('');
+                          void runBattleMarketSearch('', catVal);
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <input
+                      className="input"
+                      style={{ flex: 1 }}
+                      placeholder="Search markets by keyword (e.g. BTC, SOL, MOUZ, NBA, Fed)..."
+                      value={battleMarketSearch}
+                      onChange={(e) => setBattleMarketSearch(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void runBattleMarketSearch();
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={battleMarketLoading}
+                      onClick={() => void runBattleMarketSearch()}
+                    >
+                      <Search size={13} />{' '}
+                      {battleMarketLoading ? 'Searching…' : 'Search'}
+                    </button>
+                  </div>
+
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 6,
+                      maxHeight: 240,
+                      overflowY: 'auto',
+                    }}
+                  >
+                    {battleMarketResults.length === 0 ? (
+                      <div
+                        style={{
+                          fontSize: 12,
+                          color: 'var(--text-muted)',
+                          padding: 8,
+                        }}
+                      >
+                        {battleMarketLoading
+                          ? 'Loading markets…'
+                          : 'No markets found. Try another keyword or category.'}
+                      </div>
+                    ) : (
+                      battleMarketResults.map((m) => {
+                        const isSelected = selectedBattleMarkets.some(
+                          (s) => s.id === m.id,
+                        );
+                        return (
+                          <div
+                            key={m.id}
+                            style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              gap: 10,
+                              padding: '8px 10px',
+                              borderRadius: 6,
+                              border: `1px solid ${
+                                isSelected ? 'var(--accent)' : 'var(--border)'
+                              }`,
+                              background: 'var(--bg-card)',
+                            }}
+                          >
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              <div
+                                style={{
+                                  display: 'flex',
+                                  gap: 6,
+                                  alignItems: 'center',
+                                  marginBottom: 2,
+                                }}
+                              >
+                                <span className="badge mono">#{m.shortId}</span>
+                                <span className="badge badge-info">
+                                  {m.category.toUpperCase()}
+                                </span>
+                                <span
+                                  style={{
+                                    fontSize: 11,
+                                    color: 'var(--text-muted)',
+                                  }}
+                                >
+                                  {m.yesLabel || 'YES'} {m.odds.yesPercent}% ·
+                                  Vol ${m.totalVolume.toLocaleString()}
+                                </span>
+                              </div>
+                              <div style={{ fontSize: 13 }}>{m.question}</div>
+                            </div>
+                            <button
+                              type="button"
+                              className={`btn ${isSelected ? 'btn-primary' : ''}`}
+                              style={{ flexShrink: 0, fontSize: 12 }}
+                              onClick={() => toggleBattleMarket(m)}
+                            >
+                              {isSelected ? (
+                                <>
+                                  <CheckCircle2 size={12} /> Selected
+                                </>
+                              ) : (
+                                <>
+                                  <Plus size={12} /> Add
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
 
                 <div className="actions-row">
                   <button type="submit" className="btn btn-primary">
-                    <Plus size={14} /> Launch Battle
+                    <Plus size={14} /> Launch Battle (
+                    {selectedBattleMarkets.length} market
+                    {selectedBattleMarkets.length === 1 ? '' : 's'})
                   </button>
                 </div>
               </form>

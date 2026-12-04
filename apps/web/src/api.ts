@@ -241,6 +241,19 @@ export const dashboardApi = {
   listAllCommunities: () =>
     apiRequest<CommunityView[]>('GET', '/v1/communities'),
 
+  adminSearchMarkets: (params: {
+    query?: string;
+    category?: MarketCategory;
+    limit?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params.query?.trim()) qs.set('query', params.query.trim());
+    if (params.category) qs.set('category', params.category);
+    if (params.limit) qs.set('limit', String(params.limit));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return apiRequest<MarketSummary[]>('GET', `/v1/admin/markets${suffix}`);
+  },
+
   adminCreateBattle: (params: {
     title: string;
     description?: string;

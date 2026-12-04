@@ -264,6 +264,49 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
   // ============================================================================
   // Platform Admin: Cross-Community Battle Management & Winner Rewards
   // ============================================================================
+  app.get('/v1/admin/markets', async (req) => {
+    const session = requirePlatformAdmin(req);
+    const q = req.query as {
+      query?: string;
+      category?: string;
+      limit?: string;
+    };
+    const allowedCategories = new Set([
+      'crypto',
+      'sports',
+      'politics',
+      'economics',
+      'tech',
+      'culture',
+      'esports',
+    ]);
+    const category =
+      q.category && allowedCategories.has(q.category.toLowerCase())
+        ? (q.category.toLowerCase() as
+            | 'crypto'
+            | 'sports'
+            | 'politics'
+            | 'economics'
+            | 'tech'
+            | 'culture'
+            | 'esports')
+        : undefined;
+    const limit = Math.min(30, Math.max(1, Number(q.limit) || 12));
+    return service.listMarkets({
+      actor: {
+        platform: 'telegram',
+        platformUserId: `admin:${session.ownerId}`,
+        handle: session.email,
+        displayName: session.displayName,
+        isCommunityAdmin: true,
+      },
+      category,
+      filter: 'trending',
+      query: q.query?.trim() || undefined,
+      limit,
+    });
+  });
+
   app.post('/v1/admin/battles', async (req, reply) => {
     requirePlatformAdmin(req);
     const body = z
