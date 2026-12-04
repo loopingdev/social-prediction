@@ -106,10 +106,10 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
       programId,
       usdcMint,
       programExplorerUrl: programId
-        ? `https://explorer.solana.com/address/${programId}${suffix}`
+        ? `https://solscan.io/account/${programId}${suffix}`
         : null,
       mintExplorerUrl: usdcMint
-        ? `https://explorer.solana.com/address/${usdcMint}${suffix}`
+        ? `https://solscan.io/token/${usdcMint}${suffix}`
         : null,
     };
   });

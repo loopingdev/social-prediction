@@ -100,6 +100,18 @@ async function extractActor(ctx: Context): Promise<ActorContext> {
   };
 }
 
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function mentionUser(ctx: Context): string {
+  if (ctx.from?.username) return `@${escapeHtml(ctx.from.username)}`;
+  return escapeHtml(ctx.from?.first_name || 'Trader');
+}
+
 function handleError(ctx: Context, err: unknown) {
   const msg =
     err instanceof ProtocolApiError
@@ -308,18 +320,29 @@ bot.command('withdraw', async (ctx) => {
     }
 
     const res = await api.withdraw(actor, destinationAddress, amountUsdc);
+    const txLine = res.explorerUrl
+      ? `🔗 <a href="${res.explorerUrl}">View on Solscan</a>`
+      : `🧾 Ref: <code>${res.txSignature}</code>`;
     await ctx.reply(
       [
-        `✅ <b>Withdrawal Submitted</b>`,
+        `✅ <b>Withdrawal Confirmed</b>`,
         `💸 Amount: <b>$${res.amountUsdc.toLocaleString()} USDC</b>`,
         `📬 To: <code>${res.destinationAddress}</code>`,
         `💵 New Balance: <b>$${res.newBalanceUsdc.toLocaleString()} USDC</b>`,
-        `🧾 Ref: <code>${res.txSignature}</code>`,
+        txLine,
       ].join('\n'),
-      { parse_mode: 'HTML' },
+      { parse_mode: 'HTML', link_preview_options: { is_disabled: true } },
     );
   } catch (err) {
-    await handleError(ctx, err);
+    const msg =
+      err instanceof ProtocolApiError
+        ? err.message
+        : err instanceof Error
+          ? err.message
+          : 'Withdrawal failed';
+    await ctx.reply(`❌ <b>Withdrawal Failed:</b> ${escapeHtml(msg)}`, {
+      parse_mode: 'HTML',
+    });
   }
 });
 
@@ -392,12 +415,23 @@ bot.command('faucet', async (ctx) => {
   try {
     const actor = await extractActor(ctx);
     const res = await api.claimFaucet(actor);
+    const txNote = res.explorerUrl
+      ? `\n🔗 <a href="${res.explorerUrl}">View on Solscan</a>`
+      : '';
     await ctx.reply(
-      `💧 Credited <b>$${res.creditedUsdc.toLocaleString()} Test USDC</b>! New balance: <b>$${res.newBalanceUsdc.toLocaleString()}</b>`,
-      { parse_mode: 'HTML' },
+      `✅ Minted <b>$${res.creditedUsdc.toLocaleString()} Test USDC</b>!\n💵 New balance: <b>$${res.newBalanceUsdc.toLocaleString()} USDC</b>${txNote}`,
+      { parse_mode: 'HTML', link_preview_options: { is_disabled: true } },
     );
   } catch (err) {
-    await handleError(ctx, err);
+    const msg =
+      err instanceof ProtocolApiError
+        ? err.message
+        : err instanceof Error
+          ? err.message
+          : 'Faucet failed';
+    await ctx.reply(`❌ <b>Faucet Failed:</b> ${escapeHtml(msg)}`, {
+      parse_mode: 'HTML',
+    });
   }
 });
 
@@ -667,20 +701,22 @@ bot.on('callback_query:data', async (ctx) => {
           ? result.market.yesLabel || 'YES'
           : result.market.noLabel || 'NO';
 
-      await ctx.answerCallbackQuery({
-        text: `Bought ${result.sharesOut.toFixed(1)} ${sideLabel} shares for $${result.amountUsdc}!`,
-      });
+      await ctx
+        .answerCallbackQuery({
+          text: `Bought ${result.sharesOut.toFixed(1)} ${sideLabel} shares for $${result.amountUsdc}!`,
+        })
+        .catch(() => {});
 
       if (result.market.source === 'community') {
-        await updateMarketCard(ctx, result.market);
+        await updateMarketCard(ctx, result.market).catch(() => {});
       }
 
       const txNote = result.explorerUrl
-        ? ` · <a href="${result.explorerUrl}">Explorer Tx</a>`
+        ? ` · <a href="${result.explorerUrl}">View on Solscan</a>`
         : '';
       await ctx.reply(
-        `✅ @${actor.handle} bought <b>${result.sharesOut.toFixed(1)} ${sideLabel}</b> on <code>#${shortId}</code> for $${result.amountUsdc}${txNote}`,
-        { parse_mode: 'HTML' },
+        `✅ ${mentionUser(ctx)} bought <b>${result.sharesOut.toFixed(1)} ${escapeHtml(sideLabel)}</b> on <code>#${shortId}</code> for $${result.amountUsdc}${txNote}`,
+        { parse_mode: 'HTML', link_preview_options: { is_disabled: true } },
       );
       return;
     }
@@ -688,18 +724,27 @@ bot.on('callback_query:data', async (ctx) => {
     if (data.startsWith('refresh:')) {
       const shortId = data.slice('refresh:'.length);
       const market = await api.getMarket(shortId);
-      await updateMarketCard(ctx, market);
-      await ctx.answerCallbackQuery({ text: 'Price refreshed' });
+      await updateMarketCard(ctx, market).catch(() => {});
+      await ctx.answerCallbackQuery({ text: 'Price refreshed' }).catch(() => {});
       return;
     }
 
     if (data.startsWith('claim:')) {
       const shortId = data.slice('claim:'.length);
       const res = await api.claimWinnings(actor, shortId);
-      await ctx.answerCallbackQuery({
-        text: `Claimed $${res.payoutUsdc} USDC!`,
-        show_alert: true,
-      });
+      await ctx
+        .answerCallbackQuery({
+          text: `Claimed $${res.payoutUsdc} USDC!`,
+          show_alert: true,
+        })
+        .catch(() => {});
+      const txNote = res.explorerUrl
+        ? ` · <a href="${res.explorerUrl}">View on Solscan</a>`
+        : '';
+      await ctx.reply(
+        `✅ ${mentionUser(ctx)} claimed <b>$${res.payoutUsdc.toLocaleString()} USDC</b> on <code>#${shortId}</code>${txNote}`,
+        { parse_mode: 'HTML', link_preview_options: { is_disabled: true } },
+      );
       return;
     }
   } catch (err) {
@@ -709,7 +754,22 @@ bot.on('callback_query:data', async (ctx) => {
         : err instanceof Error
           ? err.message
           : 'Action failed';
-    await ctx.answerCallbackQuery({ text: msg.slice(0, 190), show_alert: true });
+    await ctx
+      .answerCallbackQuery({ text: msg.slice(0, 190), show_alert: true })
+      .catch(() => {});
+    if (
+      data.startsWith('trade_quick:') ||
+      data.startsWith('trade:') ||
+      data.startsWith('claim:')
+    ) {
+      const actionName = data.startsWith('claim:') ? 'Claim' : 'Bet';
+      await ctx
+        .reply(
+          `❌ ${mentionUser(ctx)} <b>${actionName} Failed:</b> ${escapeHtml(msg)}`,
+          { parse_mode: 'HTML' },
+        )
+        .catch(() => {});
+    }
   }
 });
 
@@ -751,14 +811,30 @@ bot.on('message:text', async (ctx) => {
         ? result.market.yesLabel || 'YES'
         : result.market.noLabel || 'NO';
     const txNote = result.explorerUrl
-      ? ` · <a href="${result.explorerUrl}">Explorer Tx</a>`
+      ? ` · <a href="${result.explorerUrl}">View on Solscan</a>`
       : '';
     await ctx.reply(
-      `✅ @${actor.handle} bought <b>${result.sharesOut.toFixed(1)} ${sideLabel}</b> on <code>#${pending.shortId}</code> for $${result.amountUsdc}${txNote}`,
-      { parse_mode: 'HTML' },
+      `✅ ${mentionUser(ctx)} bought <b>${result.sharesOut.toFixed(1)} ${escapeHtml(sideLabel)}</b> on <code>#${pending.shortId}</code> for $${result.amountUsdc}${txNote}`,
+      {
+        parse_mode: 'HTML',
+        link_preview_options: { is_disabled: true },
+        reply_parameters: { message_id: ctx.message.message_id },
+      },
     );
   } catch (err) {
-    await handleError(ctx, err);
+    const msg =
+      err instanceof ProtocolApiError
+        ? err.message
+        : err instanceof Error
+          ? err.message
+          : 'Bet failed';
+    await ctx.reply(
+      `❌ ${mentionUser(ctx)} <b>Bet Failed:</b> ${escapeHtml(msg)}`,
+      {
+        parse_mode: 'HTML',
+        reply_parameters: { message_id: ctx.message.message_id },
+      },
+    );
   }
 });
 

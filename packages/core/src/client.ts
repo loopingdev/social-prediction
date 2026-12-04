@@ -66,11 +66,12 @@ export class ProtocolApiClient {
   }
 
   claimFaucet(actor: ActorContext) {
-    return this.request<{ creditedUsdc: number; newBalanceUsdc: number }>(
-      'POST',
-      '/v1/identity/faucet',
-      { actor },
-    );
+    return this.request<{
+      creditedUsdc: number;
+      newBalanceUsdc: number;
+      txSignature?: string | null;
+      explorerUrl?: string | null;
+    }>('POST', '/v1/identity/faucet', { actor });
   }
 
   linkAccount(actor: ActorContext, code?: string) {
@@ -97,6 +98,7 @@ export class ProtocolApiClient {
       destinationAddress: string;
       newBalanceUsdc: number;
       txSignature: string;
+      explorerUrl?: string | null;
     }>('POST', '/v1/identity/withdraw', {
       actor,
       destinationAddress,
@@ -228,11 +230,14 @@ export class ProtocolApiClient {
   }
 
   claimWinnings(actor: ActorContext, marketIdOrShortId: string) {
-    return this.request<{ payoutUsdc: number; newBalanceUsdc: number }>(
-      'POST',
-      `/v1/markets/${encodeURIComponent(marketIdOrShortId)}/claim`,
-      { actor },
-    );
+    return this.request<{
+      payoutUsdc: number;
+      newBalanceUsdc: number;
+      txSignature?: string | null;
+      explorerUrl?: string | null;
+    }>('POST', `/v1/markets/${encodeURIComponent(marketIdOrShortId)}/claim`, {
+      actor,
+    });
   }
 
   // Community 10-Vote Market Proposals

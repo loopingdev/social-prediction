@@ -7,6 +7,7 @@
     "build": "pnpm -r build",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
+    "dev": "pnpm --parallel --filter @social-prediction/api --filter @social-prediction/web --filter @social-prediction/bot-telegram dev",
     "dev:api": "pnpm --filter @social-prediction/api dev",
     "dev:web": "pnpm --filter @social-prediction/web dev",
     "dev:telegram": "pnpm --filter @social-prediction/bot-telegram dev",

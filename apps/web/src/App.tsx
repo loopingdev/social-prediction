@@ -1733,114 +1733,197 @@ export function App() {
                   return true;
                 });
 
-                if (filtered.length === 0) {
-                  return (
-                    <div className="empty">
-                      No communities match the current filter.
-                    </div>
-                  );
-                }
+                const groupList = filtered.filter(
+                  (c) => !c.platformCommunityId.startsWith('dm:'),
+                );
+                const userList = filtered.filter((c) =>
+                  c.platformCommunityId.startsWith('dm:'),
+                );
+
+                const renderModerationActions = (c: CommunityView, status: string) => (
+                  <div className="controls">
+                    {status === 'suspended' || status === 'banned' ? (
+                      <button
+                        className="btn btn-yes"
+                        onClick={() => handleAdminModerateCommunity(c, 'active')}
+                      >
+                        <CheckCircle2 size={12} /> Reinstate
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          className="btn btn-warn"
+                          onClick={() =>
+                            handleAdminModerateCommunity(c, 'suspended')
+                          }
+                        >
+                          <PauseCircle size={12} /> Suspend
+                        </button>
+                        <button
+                          className="btn btn-danger"
+                          onClick={() =>
+                            handleAdminModerateCommunity(c, 'banned')
+                          }
+                        >
+                          <Ban size={12} /> Ban
+                        </button>
+                      </>
+                    )}
+                  </div>
+                );
 
                 return (
-                  <table className="table">
-                    <thead>
-                      <tr>
-                        <th>Community</th>
-                        <th>Platform</th>
-                        <th>Chat / Guild ID</th>
-                        <th>Governance Rules</th>
-                        <th>Status</th>
-                        <th>Action</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filtered.map((c) => {
-                        const status =
-                          c.status ??
-                          (c.isActive === false ? 'paused' : 'active');
-                        const badgeClass =
-                          status === 'active'
-                            ? 'badge-yes'
-                            : status === 'banned'
-                              ? 'badge-no'
-                              : 'badge-warn';
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+                    <section>
+                      <h2 className="section-heading">
+                        <Users size={14} /> Groups &amp; Servers ({groupList.length})
+                      </h2>
+                      {groupList.length === 0 ? (
+                        <div className="empty">
+                          No groups or servers match the current filter.
+                        </div>
+                      ) : (
+                        <table className="table">
+                          <thead>
+                            <tr>
+                              <th>Group / Server</th>
+                              <th>Platform</th>
+                              <th>Chat / Guild ID</th>
+                              <th>Governance Rules</th>
+                              <th>Status</th>
+                              <th>Action</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {groupList.map((c) => {
+                              const status =
+                                c.status ??
+                                (c.isActive === false ? 'paused' : 'active');
+                              const badgeClass =
+                                status === 'active'
+                                  ? 'badge-yes'
+                                  : status === 'banned'
+                                    ? 'badge-no'
+                                    : 'badge-warn';
 
-                        return (
-                          <tr key={c.id}>
-                            <td>
-                              <div style={{ fontWeight: 600 }}>{c.name}</div>
-                              {c.moderationReason && (
-                                <div
-                                  style={{
-                                    fontSize: 11,
-                                    color: 'var(--no)',
-                                    marginTop: 2,
-                                  }}
-                                >
-                                  Reason: {c.moderationReason}
-                                </div>
-                              )}
-                            </td>
-                            <td>
-                              <span className="badge badge-info">
-                                {c.platform.toUpperCase()}
-                              </span>
-                            </td>
-                            <td className="mono">{c.platformCommunityId}</td>
-                            <td
-                              className="tabular"
-                              style={{ color: 'var(--text-secondary)' }}
-                            >
-                              {c.proposalMinVotes ?? 10} votes ·{' '}
-                              {c.challengeWindowHours ?? 6}h window · $
-                              {c.disputeBondUsdc ?? 25} bond
-                            </td>
-                            <td>
-                              <span className={`badge ${badgeClass}`}>
-                                {status.toUpperCase()}
-                              </span>
-                            </td>
-                            <td>
-                              <div className="controls">
-                                {status === 'suspended' || status === 'banned' ? (
-                                  <button
-                                    className="btn btn-yes"
-                                    onClick={() =>
-                                      handleAdminModerateCommunity(c, 'active')
-                                    }
+                              return (
+                                <tr key={c.id}>
+                                  <td>
+                                    <div style={{ fontWeight: 600 }}>{c.name}</div>
+                                    {c.moderationReason && (
+                                      <div
+                                        style={{
+                                          fontSize: 11,
+                                          color: 'var(--no)',
+                                          marginTop: 2,
+                                        }}
+                                      >
+                                        Reason: {c.moderationReason}
+                                      </div>
+                                    )}
+                                  </td>
+                                  <td>
+                                    <span className="badge badge-info">
+                                      {c.platform.toUpperCase()}
+                                    </span>
+                                  </td>
+                                  <td className="mono">{c.platformCommunityId}</td>
+                                  <td
+                                    className="tabular"
+                                    style={{ color: 'var(--text-secondary)' }}
                                   >
-                                    <CheckCircle2 size={12} /> Reinstate
-                                  </button>
-                                ) : (
-                                  <>
-                                    <button
-                                      className="btn btn-warn"
-                                      onClick={() =>
-                                        handleAdminModerateCommunity(
-                                          c,
-                                          'suspended',
-                                        )
-                                      }
-                                    >
-                                      <PauseCircle size={12} /> Suspend
-                                    </button>
-                                    <button
-                                      className="btn btn-danger"
-                                      onClick={() =>
-                                        handleAdminModerateCommunity(c, 'banned')
-                                      }
-                                    >
-                                      <Ban size={12} /> Ban
-                                    </button>
-                                  </>
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
+                                    {c.proposalMinVotes ?? 10} votes ·{' '}
+                                    {c.challengeWindowHours ?? 6}h window · $
+                                    {c.disputeBondUsdc ?? 25} bond
+                                  </td>
+                                  <td>
+                                    <span className={`badge ${badgeClass}`}>
+                                      {status.toUpperCase()}
+                                    </span>
+                                  </td>
+                                  <td>{renderModerationActions(c, status)}</td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      )}
+                    </section>
+
+                    <section>
+                      <h2 className="section-heading">
+                        <Shield size={14} /> Users ({userList.length})
+                      </h2>
+                      {userList.length === 0 ? (
+                        <div className="empty">
+                          No users match the current filter.
+                        </div>
+                      ) : (
+                        <table className="table">
+                          <thead>
+                            <tr>
+                              <th>User</th>
+                              <th>Platform</th>
+                              <th>User ID</th>
+                              <th>Status</th>
+                              <th>Action</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {userList.map((c) => {
+                              const status =
+                                c.status ??
+                                (c.isActive === false ? 'paused' : 'active');
+                              const badgeClass =
+                                status === 'active'
+                                  ? 'badge-yes'
+                                  : status === 'banned'
+                                    ? 'badge-no'
+                                    : 'badge-warn';
+                              const cleanName = c.name.replace(/'s Space$/, '');
+                              const cleanUserId = c.platformCommunityId.replace(
+                                /^dm:/,
+                                '',
+                              );
+
+                              return (
+                                <tr key={c.id}>
+                                  <td>
+                                    <div style={{ fontWeight: 600 }}>
+                                      {cleanName}
+                                    </div>
+                                    {c.moderationReason && (
+                                      <div
+                                        style={{
+                                          fontSize: 11,
+                                          color: 'var(--no)',
+                                          marginTop: 2,
+                                        }}
+                                      >
+                                        Reason: {c.moderationReason}
+                                      </div>
+                                    )}
+                                  </td>
+                                  <td>
+                                    <span className="badge badge-info">
+                                      {c.platform.toUpperCase()}
+                                    </span>
+                                  </td>
+                                  <td className="mono">{cleanUserId}</td>
+                                  <td>
+                                    <span className={`badge ${badgeClass}`}>
+                                      {status.toUpperCase()}
+                                    </span>
+                                  </td>
+                                  <td>{renderModerationActions(c, status)}</td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      )}
+                    </section>
+                  </div>
                 );
               })()}
             </div>
@@ -2069,40 +2152,100 @@ export function App() {
                 )}
               </section>
 
-              <section>
-                <h2 className="section-heading">
-                  <Users size={14} /> All Platform Communities (
-                  {allCommunities.length})
-                </h2>
-                <table className="table">
-                  <thead>
-                    <tr>
-                      <th>Name</th>
-                      <th>Platform</th>
-                      <th>Chat / Guild ID</th>
-                      <th>Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {allCommunities.map((c) => (
-                      <tr key={c.id}>
-                        <td>{c.name}</td>
-                        <td>{c.platform.toUpperCase()}</td>
-                        <td className="mono">{c.platformCommunityId}</td>
-                        <td>
-                          <span
-                            className={`badge ${
-                              c.isActive !== false ? 'badge-yes' : 'badge-warn'
-                            }`}
-                          >
-                            {c.isActive !== false ? 'Active' : 'Paused'}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </section>
+              {(() => {
+                const groups = allCommunities.filter(
+                  (c) => !c.platformCommunityId.startsWith('dm:'),
+                );
+                const dmUsers = allCommunities.filter((c) =>
+                  c.platformCommunityId.startsWith('dm:'),
+                );
+                return (
+                  <>
+                    <section>
+                      <h2 className="section-heading">
+                        <Users size={14} /> Platform Groups &amp; Servers (
+                        {groups.length})
+                      </h2>
+                      {groups.length === 0 ? (
+                        <div className="empty">No groups or servers yet.</div>
+                      ) : (
+                        <table className="table">
+                          <thead>
+                            <tr>
+                              <th>Group / Server</th>
+                              <th>Platform</th>
+                              <th>Chat / Guild ID</th>
+                              <th>Status</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {groups.map((c) => (
+                              <tr key={c.id}>
+                                <td>{c.name}</td>
+                                <td>{c.platform.toUpperCase()}</td>
+                                <td className="mono">{c.platformCommunityId}</td>
+                                <td>
+                                  <span
+                                    className={`badge ${
+                                      c.isActive !== false
+                                        ? 'badge-yes'
+                                        : 'badge-warn'
+                                    }`}
+                                  >
+                                    {c.isActive !== false ? 'Active' : 'Paused'}
+                                  </span>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      )}
+                    </section>
+
+                    <section>
+                      <h2 className="section-heading">
+                        <Shield size={14} /> Users ({dmUsers.length})
+                      </h2>
+                      {dmUsers.length === 0 ? (
+                        <div className="empty">No users yet.</div>
+                      ) : (
+                        <table className="table">
+                          <thead>
+                            <tr>
+                              <th>User</th>
+                              <th>Platform</th>
+                              <th>User ID</th>
+                              <th>Status</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {dmUsers.map((c) => (
+                              <tr key={c.id}>
+                                <td>{c.name.replace(/'s Space$/, '')}</td>
+                                <td>{c.platform.toUpperCase()}</td>
+                                <td className="mono">
+                                  {c.platformCommunityId.replace(/^dm:/, '')}
+                                </td>
+                                <td>
+                                  <span
+                                    className={`badge ${
+                                      c.isActive !== false
+                                        ? 'badge-yes'
+                                        : 'badge-warn'
+                                    }`}
+                                  >
+                                    {c.isActive !== false ? 'Active' : 'Paused'}
+                                  </span>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      )}
+                    </section>
+                  </>
+                );
+              })()}
             </div>
           )}
         </main>
@@ -2279,7 +2422,7 @@ export function App() {
                 textDecoration: 'underline',
               }}
             >
-              Explorer <ExternalLink size={11} />
+              Solscan <ExternalLink size={11} />
             </a>
           )}
         </div>

@@ -62,7 +62,7 @@ export const users = pgTable('users', {
   managedPubkey: varchar('managed_pubkey', { length: 64 }).notNull().unique(),
   encryptedSecretKey: text('encrypted_secret_key').notNull(),
   externalPubkey: varchar('external_pubkey', { length: 64 }),
-  balanceUsdc: doublePrecision('balance_usdc').notNull().default(1000),
+  balanceUsdc: doublePrecision('balance_usdc').notNull().default(0),
   totalTrades: integer('total_trades').notNull().default(0),
   winCount: integer('win_count').notNull().default(0),
   lastFaucetAt: timestamp('last_faucet_at', { withTimezone: true }),

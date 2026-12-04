@@ -32,6 +32,8 @@ export interface ProtocolService {
   claimFaucet(actor: ActorContext): Promise<{
     creditedUsdc: number;
     newBalanceUsdc: number;
+    txSignature?: string | null;
+    explorerUrl?: string | null;
   }>;
   createLinkCode(actor: ActorContext): Promise<{
     code: string;
@@ -51,6 +53,7 @@ export interface ProtocolService {
     destinationAddress: string;
     newBalanceUsdc: number;
     txSignature: string;
+    explorerUrl?: string | null;
   }>;
   exportPrivateKey(actor: ActorContext): Promise<{
     publicKey: string;
@@ -116,7 +119,12 @@ export interface ProtocolService {
   claimWinnings(params: {
     actor: ActorContext;
     marketIdOrShortId: string;
-  }): Promise<{ payoutUsdc: number; newBalanceUsdc: number }>;
+  }): Promise<{
+    payoutUsdc: number;
+    newBalanceUsdc: number;
+    txSignature?: string | null;
+    explorerUrl?: string | null;
+  }>;
 
   proposeMarket(params: {
     actor: ActorContext;

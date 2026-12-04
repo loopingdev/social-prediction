@@ -8,9 +8,9 @@
 
 | Resource | Address / Link |
 | --- | --- |
-| **Anchor Program ID** | `5kyHMCBzPCukLVZ5p6CCbQFAtWNNoj4oY6U74LqB5wwQ` ([Solana Explorer](https://explorer.solana.com/address/5kyHMCBzPCukLVZ5p6CCbQFAtWNNoj4oY6U74LqB5wwQ?cluster=devnet)) |
-| **Devnet Test-USDC Mint (6 dec)** | `EgFwejZD9YBLkMj74jyL6rNDVLbZortQw3n9BVGAzg69` ([Solana Explorer](https://explorer.solana.com/address/EgFwejZD9YBLkMj74jyL6rNDVLbZortQw3n9BVGAzg69?cluster=devnet)) |
-| **Deploy Transaction** | [3B3U5L...uYbQq](https://explorer.solana.com/tx/3B3U5LrksaFH4bm7iScUL13tN5BfZkcZEkyGNBk8aMMcSYN7Gwp4nUWcmgyUd1dk1MVve7vKomMQC5Bjb7KuYbQq?cluster=devnet) |
+| **Anchor Program ID** | `5kyHMCBzPCukLVZ5p6CCbQFAtWNNoj4oY6U74LqB5wwQ` ([Solscan](https://solscan.io/account/5kyHMCBzPCukLVZ5p6CCbQFAtWNNoj4oY6U74LqB5wwQ?cluster=devnet)) |
+| **Devnet Test-USDC Mint (6 dec)** | `EgFwejZD9YBLkMj74jyL6rNDVLbZortQw3n9BVGAzg69` ([Solscan](https://solscan.io/token/EgFwejZD9YBLkMj74jyL6rNDVLbZortQw3n9BVGAzg69?cluster=devnet)) |
+| **Deploy Transaction** | [3B3U5L...uYbQq](https://solscan.io/tx/3B3U5LrksaFH4bm7iScUL13tN5BfZkcZEkyGNBk8aMMcSYN7Gwp4nUWcmgyUd1dk1MVve7vKomMQC5Bjb7KuYbQq?cluster=devnet) |
 
 ---
 
@@ -86,7 +86,13 @@ Fill in `.env` with:
 pnpm db:push
 ```
 
-### 3. Start Services (in separate terminals)
+### 3. Start Services
+Run the API, Web Dashboard, and Telegram Bot together in a single command:
+```bash
+pnpm dev
+```
+
+Or run individual services separately:
 ```bash
 pnpm dev:api        # Core Protocol API (http://localhost:3001)
 pnpm dev:web        # SaaS Web Dashboard (http://localhost:3000)

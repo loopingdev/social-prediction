@@ -360,8 +360,10 @@ export class JupiterPredictionClient {
   private readonly cache = new Map<string, MarketSummary>();
 
   constructor(private readonly config: JupiterClientConfig) {
-    for (const m of FALLBACK_JUPITER_MARKETS) {
-      this.cache.set(m.id, m);
+    if (!config.apiKey && (process.env.VITEST || process.env.NODE_ENV === 'test')) {
+      for (const m of FALLBACK_JUPITER_MARKETS) {
+        this.cache.set(m.id, m);
+      }
     }
   }
 

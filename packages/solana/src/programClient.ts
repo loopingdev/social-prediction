@@ -109,14 +109,14 @@ export class SolanaProgramClient {
 
   public txExplorerUrl(signature: string): string {
     return this.cluster === 'mainnet-beta'
-      ? `https://explorer.solana.com/tx/${signature}`
-      : `https://explorer.solana.com/tx/${signature}?cluster=${this.cluster}`;
+      ? `https://solscan.io/tx/${signature}`
+      : `https://solscan.io/tx/${signature}?cluster=${this.cluster}`;
   }
 
   public addressExplorerUrl(address: string): string {
     return this.cluster === 'mainnet-beta'
-      ? `https://explorer.solana.com/address/${address}`
-      : `https://explorer.solana.com/address/${address}?cluster=${this.cluster}`;
+      ? `https://solscan.io/account/${address}`
+      : `https://solscan.io/account/${address}?cluster=${this.cluster}`;
   }
 
   public deriveMarketPda(marketShortId: string): PublicKey {
@@ -203,10 +203,10 @@ export class SolanaProgramClient {
   /**
    * Ensures a user's managed Solana wallet has enough Devnet SOL for PDA rent
    * (e.g., Position PDA ~0.0016 SOL) and has an initialized SPL USDC ATA.
+   * Never mints free USDC — callers must fund via /faucet or deposit.
    */
   public async ensureUserWalletReady(
     ownerPubkey: PublicKey,
-    minUsdcAtomic = 0n,
   ): Promise<PublicKey> {
     const solBalance = await this.connection.getBalance(ownerPubkey, 'confirmed');
     const minSolLamports = Math.round(0.005 * LAMPORTS_PER_SOL);
@@ -229,20 +229,6 @@ export class SolanaProgramClient {
       'confirmed',
     );
 
-    if (minUsdcAtomic > 0n && ata.amount < minUsdcAtomic) {
-      const deficit = minUsdcAtomic - ata.amount;
-      await mintTo(
-        this.connection,
-        this.authority,
-        this.usdcMint,
-        ata.address,
-        this.authority,
-        deficit,
-        [],
-        { commitment: 'confirmed' },
-      );
-    }
-
     return ata.address;
   }
 
@@ -254,7 +240,7 @@ export class SolanaProgramClient {
     amountUsdc: number,
   ): Promise<OnchainTxResult> {
     const owner = new PublicKey(recipientAddress);
-    const ataAddress = await this.ensureUserWalletReady(owner, 0n);
+    const ataAddress = await this.ensureUserWalletReady(owner);
     const amountAtomic = usdcToAtomic(amountUsdc);
     const signature = await mintTo(
       this.connection,
@@ -301,10 +287,7 @@ export class SolanaProgramClient {
     const destination = new PublicKey(params.destinationAddress);
     const amountAtomic = usdcToAtomic(params.amountUsdc);
 
-    const senderAta = await this.ensureUserWalletReady(
-      sender.publicKey,
-      amountAtomic,
-    );
+    const senderAta = await this.ensureUserWalletReady(sender.publicKey);
     const destAta = await getOrCreateAssociatedTokenAccount(
       this.connection,
       this.authority,
@@ -396,10 +379,7 @@ export class SolanaProgramClient {
     const amountAtomic = usdcToAtomic(params.amountUsdc);
     const minSharesAtomic = usdcToAtomic(params.minSharesOutUsdc ?? 0);
 
-    const traderAta = await this.ensureUserWalletReady(
-      trader.publicKey,
-      amountAtomic,
-    );
+    const traderAta = await this.ensureUserWalletReady(trader.publicKey);
 
     const sideByte = Buffer.from([params.side === 'yes' ? 0 : 1]);
     const data = Buffer.concat([
@@ -468,10 +448,7 @@ export class SolanaProgramClient {
     const positionPda = this.derivePositionPda(marketPda, disputer.publicKey);
     const bondAtomic = usdcToAtomic(params.bondUsdc);
 
-    const disputerAta = await this.ensureUserWalletReady(
-      disputer.publicKey,
-      bondAtomic,
-    );
+    const disputerAta = await this.ensureUserWalletReady(disputer.publicKey);
 
     const ix = new TransactionInstruction({
       programId: this.programId,
@@ -517,7 +494,7 @@ export class SolanaProgramClient {
     const marketPda = this.deriveMarketPda(params.marketShortId);
     const vaultPda = this.deriveVaultPda(marketPda);
     const disputer = new PublicKey(params.disputerAddress);
-    const disputerAta = await this.ensureUserWalletReady(disputer, 0n);
+    const disputerAta = await this.ensureUserWalletReady(disputer);
 
     const rulingCode =
       params.ruling === 'yes' ? 0 : params.ruling === 'no' ? 1 : 2;
@@ -555,7 +532,7 @@ export class SolanaProgramClient {
     const marketPda = this.deriveMarketPda(params.marketShortId);
     const vaultPda = this.deriveVaultPda(marketPda);
     const positionPda = this.derivePositionPda(marketPda, trader.publicKey);
-    const traderAta = await this.ensureUserWalletReady(trader.publicKey, 0n);
+    const traderAta = await this.ensureUserWalletReady(trader.publicKey);
 
     const ix = new TransactionInstruction({
       programId: this.programId,
@@ -651,7 +628,6 @@ export class SolanaProgramClient {
       const amountAtomic = usdcToAtomic(params.prizePoolUsdc);
       const sponsorAta = await this.ensureUserWalletReady(
         this.authority.publicKey,
-        amountAtomic,
       );
       const fundData = Buffer.concat([
         anchorDiscriminator('fund_prize_pool'),
@@ -692,10 +668,7 @@ export class SolanaProgramClient {
     const treasuryOwner = params.winnerTreasuryAddress
       ? new PublicKey(params.winnerTreasuryAddress)
       : this.authority.publicKey;
-    const winnerTreasuryAta = await this.ensureUserWalletReady(
-      treasuryOwner,
-      0n,
-    );
+    const winnerTreasuryAta = await this.ensureUserWalletReady(treasuryOwner);
 
     const data = Buffer.concat([
       anchorDiscriminator('settle_battle'),

@@ -383,12 +383,23 @@ export class PostgresProtocolService implements ProtocolService {
         ? Math.round((user.winCount / user.totalTrades) * 1000) / 10
         : 0;
 
+    let liveBalance = user.balanceUsdc;
+    if (this.solana) {
+      liveBalance = await this.solana.getOnchainUsdcBalance(user.managedPubkey);
+      if (Math.abs(liveBalance - user.balanceUsdc) > 0.001) {
+        await this.db
+          .update(users)
+          .set({ balanceUsdc: Math.round(liveBalance * 100) / 100 })
+          .where(eq(users.id, user.id));
+      }
+    }
+
     return {
       userId: user.id,
       displayName: user.displayName,
       managedPubkey: user.managedPubkey,
       externalPubkey: user.externalPubkey,
-      balanceUsdc: Math.round(user.balanceUsdc * 100) / 100,
+      balanceUsdc: Math.round(liveBalance * 100) / 100,
       totalTrades: user.totalTrades,
       winCount: user.winCount,
       accuracyPercent,
@@ -416,11 +427,22 @@ export class PostgresProtocolService implements ProtocolService {
     }
 
     const creditedUsdc = 1000;
-    const newBalanceUsdc =
+    let newBalanceUsdc =
       Math.round((user.balanceUsdc + creditedUsdc) * 100) / 100;
+    let txSignature: string | null = null;
+    let explorerUrl: string | null = null;
 
     if (this.solana) {
-      await this.solana.mintFaucetUsdc(user.managedPubkey, creditedUsdc);
+      const mintRes = await this.solana.mintFaucetUsdc(
+        user.managedPubkey,
+        creditedUsdc,
+      );
+      txSignature = mintRes.signature;
+      explorerUrl = mintRes.explorerUrl;
+      newBalanceUsdc =
+        Math.round(
+          (await this.solana.getOnchainUsdcBalance(user.managedPubkey)) * 100,
+        ) / 100;
     }
 
     await this.db
@@ -428,7 +450,7 @@ export class PostgresProtocolService implements ProtocolService {
       .set({ balanceUsdc: newBalanceUsdc, lastFaucetAt: new Date(now) })
       .where(eq(users.id, user.id));
 
-    return { creditedUsdc, newBalanceUsdc };
+    return { creditedUsdc, newBalanceUsdc, txSignature, explorerUrl };
   }
 
   async createLinkCode(actor: ActorContext) {
@@ -507,13 +529,20 @@ export class PostgresProtocolService implements ProtocolService {
       throw new ProtocolError(400, 'Invalid destination Solana address');
     }
     const user = await this.ensureUser(params.actor);
-    if (user.balanceUsdc < params.amountUsdc) {
+    const currentBalance = this.solana
+      ? await this.solana.getOnchainUsdcBalance(user.managedPubkey)
+      : user.balanceUsdc;
+    if (currentBalance < params.amountUsdc) {
       throw new ProtocolError(
         400,
-        `Insufficient balance ($${user.balanceUsdc.toFixed(2)} USDC)`,
+        `Insufficient on-chain balance ($${currentBalance.toFixed(2)} USDC). Run /faucet or /deposit first.`,
       );
     }
+
     let txSignature = `sim_wd_${randomBytes(16).toString('hex')}`;
+    let explorerUrl: string | null = null;
+    let newBalanceUsdc =
+      Math.round((currentBalance - params.amountUsdc) * 100) / 100;
     if (this.solana) {
       const onchain = await this.solana.transferUsdc({
         senderEncryptedKey: user.encryptedSecretKey,
@@ -521,10 +550,13 @@ export class PostgresProtocolService implements ProtocolService {
         amountUsdc: params.amountUsdc,
       });
       txSignature = onchain.signature;
+      explorerUrl = onchain.explorerUrl;
+      newBalanceUsdc =
+        Math.round(
+          (await this.solana.getOnchainUsdcBalance(user.managedPubkey)) * 100,
+        ) / 100;
     }
 
-    const newBalanceUsdc =
-      Math.round((user.balanceUsdc - params.amountUsdc) * 100) / 100;
     await this.db
       .update(users)
       .set({ balanceUsdc: newBalanceUsdc })
@@ -534,6 +566,7 @@ export class PostgresProtocolService implements ProtocolService {
       destinationAddress: params.destinationAddress,
       newBalanceUsdc,
       txSignature,
+      explorerUrl,
     };
   }
 
@@ -906,6 +939,7 @@ export class PostgresProtocolService implements ProtocolService {
     }
 
     let onchainPubkey: string | null = null;
+    let txExplorerUrl: string | null = null;
     if (this.solana) {
       const onchain = await this.solana.initializeMarket({
         marketShortId: shortId,
@@ -916,6 +950,7 @@ export class PostgresProtocolService implements ProtocolService {
         disputeBondUsdc: disputeBond,
       });
       onchainPubkey = onchain.marketPubkey;
+      txExplorerUrl = onchain.explorerUrl;
     }
 
     const [createdMarket] = await this.db
@@ -945,7 +980,7 @@ export class PostgresProtocolService implements ProtocolService {
       .where(eq(marketProposals.id, proposal.id))
       .returning();
 
-    return { updatedProposal, createdMarket };
+    return { updatedProposal, createdMarket, txExplorerUrl };
   }
 
   async proposeMarket(params: {
@@ -987,12 +1022,15 @@ export class PostgresProtocolService implements ProtocolService {
     });
 
     if (1 >= requiredVotes) {
-      const { updatedProposal, createdMarket } =
+      const { updatedProposal, createdMarket, txExplorerUrl } =
         await this.graduateProposal(proposal);
+      const summary = await this.toCommunityMarketSummary(createdMarket);
       return {
         proposal: await this.toProposalView(updatedProposal),
         graduated: true,
-        market: await this.toCommunityMarketSummary(createdMarket),
+        market: txExplorerUrl
+          ? { ...summary, explorerUrl: txExplorerUrl }
+          : summary,
       };
     }
 
@@ -1091,12 +1129,15 @@ export class PostgresProtocolService implements ProtocolService {
       .where(eq(proposalVotes.proposalId, proposal.id));
 
     if (count >= proposal.requiredVotes) {
-      const { updatedProposal, createdMarket } =
+      const { updatedProposal, createdMarket, txExplorerUrl } =
         await this.graduateProposal(proposal);
+      const summary = await this.toCommunityMarketSummary(createdMarket);
       return {
         proposal: await this.toProposalView(updatedProposal),
         graduated: true,
-        market: await this.toCommunityMarketSummary(createdMarket),
+        market: txExplorerUrl
+          ? { ...summary, explorerUrl: txExplorerUrl }
+          : summary,
       };
     }
 
@@ -1126,10 +1167,13 @@ export class PostgresProtocolService implements ProtocolService {
       if (community && commRow.communityId && commRow.communityId !== community.id) {
         throw new ProtocolError(403, 'This market belongs to another community');
       }
-      if (user.balanceUsdc < params.amountUsdc) {
+      const currentBalance = this.solana
+        ? await this.solana.getOnchainUsdcBalance(user.managedPubkey)
+        : user.balanceUsdc;
+      if (currentBalance < params.amountUsdc) {
         throw new ProtocolError(
           400,
-          `Insufficient balance ($${user.balanceUsdc.toFixed(2)} USDC). Run /faucet to top up.`,
+          `Insufficient on-chain balance ($${currentBalance.toFixed(2)} USDC). Run /faucet or /deposit to top up.`,
         );
       }
 
@@ -1169,8 +1213,11 @@ export class PostgresProtocolService implements ProtocolService {
         explorerUrl = buyRes.explorerUrl;
       }
 
-      const newBalance =
-        Math.round((user.balanceUsdc - params.amountUsdc) * 100) / 100;
+      const newBalance = this.solana
+        ? Math.round(
+            (await this.solana.getOnchainUsdcBalance(user.managedPubkey)) * 100,
+          ) / 100
+        : Math.round((currentBalance - params.amountUsdc) * 100) / 100;
 
       await this.db
         .update(users)
@@ -1393,11 +1440,13 @@ export class PostgresProtocolService implements ProtocolService {
       if (c) challengeHours = c.challengeWindowHours;
     }
 
+    let txExplorerUrl: string | null = null;
     if (this.solana && commRow.onchainPubkey) {
-      await this.solana.proposeResolution({
+      const res = await this.solana.proposeResolution({
         marketShortId: commRow.shortId,
         outcome: params.outcome,
       });
+      txExplorerUrl = res.explorerUrl;
     }
 
     if (challengeHours <= 0) {
@@ -1413,7 +1462,8 @@ export class PostgresProtocolService implements ProtocolService {
         .where(eq(markets.id, commRow.id))
         .returning();
       await this.creditWinners(commRow.id, params.outcome);
-      return this.toCommunityMarketSummary(updated);
+      const summary = await this.toCommunityMarketSummary(updated);
+      return txExplorerUrl ? { ...summary, explorerUrl: txExplorerUrl } : summary;
     }
 
     const challengeEndsAt = new Date(
@@ -1430,7 +1480,8 @@ export class PostgresProtocolService implements ProtocolService {
       .where(eq(markets.id, commRow.id))
       .returning();
 
-    return this.toCommunityMarketSummary(updated);
+    const summary = await this.toCommunityMarketSummary(updated);
+    return txExplorerUrl ? { ...summary, explorerUrl: txExplorerUrl } : summary;
   }
 
   async finalizeMarket(params: {
@@ -1454,8 +1505,10 @@ export class PostgresProtocolService implements ProtocolService {
       );
     }
 
+    let txExplorerUrl: string | null = null;
     if (this.solana && commRow.onchainPubkey) {
-      await this.solana.finalizeMarket(commRow.shortId);
+      const res = await this.solana.finalizeMarket(commRow.shortId);
+      txExplorerUrl = res.explorerUrl;
     }
 
     const [updated] = await this.db
@@ -1469,7 +1522,8 @@ export class PostgresProtocolService implements ProtocolService {
       .returning();
 
     await this.creditWinners(commRow.id, commRow.proposedOutcome);
-    return this.toCommunityMarketSummary(updated);
+    const summary = await this.toCommunityMarketSummary(updated);
+    return txExplorerUrl ? { ...summary, explorerUrl: txExplorerUrl } : summary;
   }
 
   async disputeMarket(params: {
@@ -1528,12 +1582,14 @@ export class PostgresProtocolService implements ProtocolService {
         .where(eq(users.id, user.id));
     }
 
+    let txExplorerUrl: string | null = null;
     if (this.solana && commRow.onchainPubkey) {
-      await this.solana.disputeResolution({
+      const res = await this.solana.disputeResolution({
         disputerEncryptedKey: user.encryptedSecretKey,
         marketShortId: commRow.shortId,
         bondUsdc: bond,
       });
+      txExplorerUrl = res.explorerUrl;
     }
 
     const [updated] = await this.db
@@ -1547,7 +1603,8 @@ export class PostgresProtocolService implements ProtocolService {
       .where(eq(markets.id, commRow.id))
       .returning();
 
-    return this.toCommunityMarketSummary(updated);
+    const summary = await this.toCommunityMarketSummary(updated);
+    return txExplorerUrl ? { ...summary, explorerUrl: txExplorerUrl } : summary;
   }
 
   async ruleDispute(params: {
@@ -1593,6 +1650,7 @@ export class PostgresProtocolService implements ProtocolService {
       );
     }
 
+    let txExplorerUrl: string | null = null;
     if (this.solana && commRow.onchainPubkey && commRow.disputedByUserId) {
       const [disputer] = await this.db
         .select({ managedPubkey: users.managedPubkey })
@@ -1600,11 +1658,12 @@ export class PostgresProtocolService implements ProtocolService {
         .where(eq(users.id, commRow.disputedByUserId))
         .limit(1);
       if (disputer) {
-        await this.solana.ruleDispute({
+        const res = await this.solana.ruleDispute({
           marketShortId: commRow.shortId,
           disputerAddress: disputer.managedPubkey,
           ruling: params.ruling,
         });
+        txExplorerUrl = res.explorerUrl;
       }
     }
 
@@ -1638,7 +1697,8 @@ export class PostgresProtocolService implements ProtocolService {
       await this.creditWinners(commRow.id, params.ruling);
     }
 
-    return this.toCommunityMarketSummary(updated);
+    const summary = await this.toCommunityMarketSummary(updated);
+    return txExplorerUrl ? { ...summary, explorerUrl: txExplorerUrl } : summary;
   }
 
   async claimWinnings(params: {
@@ -1684,15 +1744,23 @@ export class PostgresProtocolService implements ProtocolService {
       throw new ProtocolError(400, 'No claimable winnings for this market');
     }
 
+    let newBalanceUsdc =
+      Math.round((user.balanceUsdc + totalPayout) * 100) / 100;
+    let txSignature: string | null = null;
+    let explorerUrl: string | null = null;
     if (this.solana && commRow.onchainPubkey) {
-      await this.solana.claimWinnings({
+      const claimRes = await this.solana.claimWinnings({
         traderEncryptedKey: user.encryptedSecretKey,
         marketShortId: commRow.shortId,
       });
+      txSignature = claimRes.signature;
+      explorerUrl = claimRes.explorerUrl;
+      newBalanceUsdc =
+        Math.round(
+          (await this.solana.getOnchainUsdcBalance(user.managedPubkey)) * 100,
+        ) / 100;
     }
 
-    const newBalanceUsdc =
-      Math.round((user.balanceUsdc + totalPayout) * 100) / 100;
     await this.db
       .update(users)
       .set({ balanceUsdc: newBalanceUsdc })
@@ -1701,6 +1769,8 @@ export class PostgresProtocolService implements ProtocolService {
     return {
       payoutUsdc: Math.round(totalPayout * 100) / 100,
       newBalanceUsdc,
+      txSignature,
+      explorerUrl,
     };
   }
 

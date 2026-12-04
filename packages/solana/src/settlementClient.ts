@@ -75,7 +75,7 @@ export class SolanaSettlementClient {
 
   private explorerUrl(signature: string): string | null {
     if (signature.startsWith('sim_')) return null;
-    return `https://explorer.solana.com/tx/${signature}?cluster=devnet`;
+    return `https://solscan.io/tx/${signature}?cluster=devnet`;
   }
 
   /**

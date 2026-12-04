@@ -45,6 +45,10 @@ const api = new ProtocolApiClient(
   process.env.API_INTERNAL_KEY || 'dev-internal-adapter-key-change-me',
 );
 
+function solscanLink(explorerUrl?: string | null): string {
+  return explorerUrl ? ` · [View on Solscan](${explorerUrl})` : '';
+}
+
 function extractActor(
   interaction: ChatInputCommandInteraction | ButtonInteraction,
 ): ActorContext {
@@ -111,10 +115,24 @@ client.on(Events.InteractionCreate, async (interaction) => {
           : 'Unexpected error';
 
     if (interaction.isRepliable()) {
-      if (interaction.replied || interaction.deferred) {
-        await interaction.followUp({ content: `⚠️ ${msg}`, ephemeral: true });
+      const prefix =
+        interaction.isButton() && interaction.customId.startsWith('trade:')
+          ? '❌ **Bet Failed:**'
+          : interaction.isButton() && interaction.customId.startsWith('claim:')
+            ? '❌ **Claim Failed:**'
+            : interaction.isChatInputCommand() &&
+                interaction.commandName === 'faucet'
+              ? '❌ **Faucet Failed:**'
+              : '❌ **Action Failed:**';
+      const content = `${prefix} ${msg}`;
+      if (interaction.deferred && !interaction.replied) {
+        await interaction.editReply({ content }).catch(async () => {
+          await interaction.followUp({ content, ephemeral: true }).catch(() => {});
+        });
+      } else if (interaction.replied) {
+        await interaction.followUp({ content, ephemeral: true }).catch(() => {});
       } else {
-        await interaction.reply({ content: `⚠️ ${msg}`, ephemeral: true });
+        await interaction.reply({ content, ephemeral: true }).catch(() => {});
       }
     }
   }
@@ -146,10 +164,10 @@ async function handleSlashCommand(interaction: ChatInputCommandInteraction) {
     }
 
     case 'faucet': {
+      await interaction.deferReply({ ephemeral: true });
       const res = await api.claimFaucet(actor);
-      await interaction.reply({
-        ephemeral: true,
-        content: `💧 Credited **$${res.creditedUsdc.toLocaleString()} Test USDC**! New balance: **$${res.newBalanceUsdc.toLocaleString()}**`,
+      await interaction.editReply({
+        content: `✅ Minted **$${res.creditedUsdc.toLocaleString()} Test USDC**! New balance: **$${res.newBalanceUsdc.toLocaleString()} USDC**${solscanLink(res.explorerUrl)}`,
       });
       return;
     }
@@ -244,16 +262,17 @@ async function handleSlashCommand(interaction: ChatInputCommandInteraction) {
     }
 
     case 'propose': {
+      await interaction.deferReply();
       const question = interaction.options.getString('question', true);
       const res = await api.proposeMarket({ actor, question });
       if (res.graduated && res.market) {
-        await interaction.reply({
-          content: '🚀 **Proposal Approved! Market is now LIVE:**',
+        await interaction.editReply({
+          content: `🚀 **Proposal Approved! Market is now LIVE**${solscanLink(res.market.explorerUrl)}`,
           embeds: [buildMarketEmbed(res.market)],
           components: buildMarketButtons(res.market),
         });
       } else {
-        await interaction.reply({
+        await interaction.editReply({
           embeds: [buildProposalEmbed(res.proposal)],
           components: buildProposalButtons(res.proposal),
         });
@@ -284,12 +303,14 @@ async function handleSlashCommand(interaction: ChatInputCommandInteraction) {
     }
 
     case 'resolve': {
+      await interaction.deferReply();
       const id = interaction.options.getString('id', true);
       const outcome = interaction.options.getString('outcome', true) as
         | 'yes'
         | 'no';
       const market = await api.resolveMarket(actor, id, outcome);
-      await interaction.reply({
+      await interaction.editReply({
+        content: `✅ Resolution submitted for \`#${market.shortId}\`${solscanLink(market.explorerUrl)}`,
         embeds: [buildMarketEmbed(market)],
         components: buildMarketButtons(market),
       });
@@ -297,10 +318,12 @@ async function handleSlashCommand(interaction: ChatInputCommandInteraction) {
     }
 
     case 'dispute': {
+      await interaction.deferReply();
       const id = interaction.options.getString('id', true);
       const reason = interaction.options.getString('reason', true);
       const market = await api.disputeMarket(actor, id, reason);
-      await interaction.reply({
+      await interaction.editReply({
+        content: `⚖️ Dispute filed for \`#${market.shortId}\`${solscanLink(market.explorerUrl)}`,
         embeds: [buildMarketEmbed(market)],
         components: buildMarketButtons(market),
       });
@@ -308,9 +331,11 @@ async function handleSlashCommand(interaction: ChatInputCommandInteraction) {
     }
 
     case 'finalize': {
+      await interaction.deferReply();
       const id = interaction.options.getString('id', true);
       const market = await api.finalizeMarket(actor, id);
-      await interaction.reply({
+      await interaction.editReply({
+        content: `🏁 Market \`#${market.shortId}\` finalized${solscanLink(market.explorerUrl)}`,
         embeds: [buildMarketEmbed(market)],
         components: buildMarketButtons(market),
       });
@@ -318,13 +343,15 @@ async function handleSlashCommand(interaction: ChatInputCommandInteraction) {
     }
 
     case 'rule': {
+      await interaction.deferReply();
       const id = interaction.options.getString('id', true);
       const ruling = interaction.options.getString('ruling', true) as
         | 'yes'
         | 'no'
         | 'cancel';
       const market = await api.ruleDispute(actor, id, ruling);
-      await interaction.reply({
+      await interaction.editReply({
+        content: `⚖️ Dispute ruling recorded for \`#${market.shortId}\`${solscanLink(market.explorerUrl)}`,
         embeds: [buildMarketEmbed(market)],
         components: buildMarketButtons(market),
       });
@@ -431,17 +458,18 @@ async function handleButton(interaction: ButtonInteraction) {
   }
 
   if (data.startsWith('approve:')) {
+    await interaction.deferUpdate();
     const shortId = data.slice('approve:'.length);
     const res = await api.approveProposal(actor, shortId);
 
     if (res.graduated && res.market) {
-      await interaction.update({
-        content: `🚀 **Quorum Reached (${res.proposal.approvalCount}/${res.proposal.requiredVotes})! Market is now LIVE:**`,
+      await interaction.editReply({
+        content: `🚀 **Quorum Reached (${res.proposal.approvalCount}/${res.proposal.requiredVotes})! Market is now LIVE**${solscanLink(res.market.explorerUrl)}`,
         embeds: [buildMarketEmbed(res.market)],
         components: buildMarketButtons(res.market),
       });
     } else {
-      await interaction.update({
+      await interaction.editReply({
         embeds: [buildProposalEmbed(res.proposal)],
         components: buildProposalButtons(res.proposal),
       });
@@ -450,6 +478,7 @@ async function handleButton(interaction: ButtonInteraction) {
   }
 
   if (data.startsWith('trade:')) {
+    await interaction.deferUpdate();
     const [, shortId, side, amountStr] = data.split(':');
     const result = await api.trade(
       actor,
@@ -457,22 +486,21 @@ async function handleButton(interaction: ButtonInteraction) {
       side as 'yes' | 'no',
       Number(amountStr),
     );
+    const sideLabel =
+      side === 'yes'
+        ? result.market.yesLabel || 'YES'
+        : result.market.noLabel || 'NO';
+    const txNote = solscanLink(result.explorerUrl);
+
     if (result.market.source === 'community') {
-      await interaction.update({
+      await interaction.editReply({
         embeds: [buildMarketEmbed(result.market)],
         components: buildMarketButtons(result.market),
       });
-      await interaction.followUp({
-        ephemeral: true,
-        content: `✅ Bought **${result.sharesOut.toFixed(1)} ${side.toUpperCase()}** shares on \`#${shortId}\` for $${result.amountUsdc} (New balance: $${result.newBalanceUsdc})`,
-      });
-    } else {
-      const txNote = result.explorerUrl ? ` · [Solscan Tx](${result.explorerUrl})` : '';
-      await interaction.reply({
-        ephemeral: true,
-        content: `✅ Bought **${result.sharesOut.toFixed(1)} ${side.toUpperCase()}** shares on Jupiter \`#${shortId}\` for $${result.amountUsdc} (New balance: $${result.newBalanceUsdc})${txNote}`,
-      });
     }
+    await interaction.followUp({
+      content: `✅ <@${interaction.user.id}> bought **${result.sharesOut.toFixed(1)} ${sideLabel}** on \`#${shortId}\` for $${result.amountUsdc} (Balance: $${result.newBalanceUsdc.toLocaleString()} USDC)${txNote}`,
+    });
     return;
   }
 
@@ -496,9 +524,11 @@ async function handleButton(interaction: ButtonInteraction) {
   }
 
   if (data.startsWith('finalize:')) {
+    await interaction.deferUpdate();
     const shortId = data.slice('finalize:'.length);
     const market = await api.finalizeMarket(actor, shortId);
-    await interaction.update({
+    await interaction.editReply({
+      content: `🏁 Market \`#${market.shortId}\` finalized${solscanLink(market.explorerUrl)}`,
       embeds: [buildMarketEmbed(market)],
       components: buildMarketButtons(market),
     });
@@ -506,11 +536,11 @@ async function handleButton(interaction: ButtonInteraction) {
   }
 
   if (data.startsWith('claim:')) {
+    await interaction.deferReply({ ephemeral: true });
     const shortId = data.slice('claim:'.length);
     const res = await api.claimWinnings(actor, shortId);
-    await interaction.reply({
-      ephemeral: true,
-      content: `💸 Claimed **$${res.payoutUsdc} Test USDC**! New balance: **$${res.newBalanceUsdc}**`,
+    await interaction.editReply({
+      content: `✅ Claimed **$${res.payoutUsdc.toLocaleString()} USDC** on \`#${shortId}\`! New balance: **$${res.newBalanceUsdc.toLocaleString()} USDC**${solscanLink(res.explorerUrl)}`,
     });
     return;
   }

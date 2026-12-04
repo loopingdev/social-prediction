@@ -44,6 +44,10 @@ export class ResultNotifier {
         }) + ' UTC'
       : 'TBA';
 
+    const solscanLine = market.explorerUrl
+      ? `\n🔗 <a href="${market.explorerUrl}">View on Solscan</a>`
+      : '';
+
     const text = [
       `📣 <b>PREDICTION MARKET RESULT</b>`,
       `${market.source === 'jupiter' ? '🪐 Jupiter' : '🏘️ Community'} · <code>#${market.shortId}</code>`,
@@ -52,7 +56,7 @@ export class ResultNotifier {
       ``,
       outcomeBanner,
       `📅 Resolution Date: <b>${resolveDate}</b>`,
-      `💰 Total Volume: <b>$${market.totalVolume.toLocaleString()}</b>`,
+      `💰 Total Volume: <b>$${market.totalVolume.toLocaleString()}</b>${solscanLine}`,
       ``,
       `Check /portfolio to view your results or claim winnings!`,
     ].join('\n');
@@ -72,6 +76,7 @@ export class ResultNotifier {
               chat_id: target.platformCommunityId,
               text,
               parse_mode: 'HTML',
+              link_preview_options: { is_disabled: true },
             }),
           },
         );
