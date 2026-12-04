@@ -2143,11 +2143,18 @@ export class PostgresProtocolService implements ProtocolService {
         claimed: pos.claimed,
       });
 
+      const displayQuestion = live
+        ? live.eventTitle &&
+          !live.question.toLowerCase().includes(live.eventTitle.toLowerCase())
+          ? `${live.eventTitle}: ${live.question}`
+          : live.question
+        : market.question;
+
       result.push({
         positionId: pos.id,
         marketId: isCommunity ? market.id : market.onchainPubkey || market.id,
         marketShortId: market.shortId,
-        question: market.question,
+        question: displayQuestion,
         status,
         outcome,
         side: pos.side,
