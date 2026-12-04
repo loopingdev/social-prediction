@@ -1588,39 +1588,85 @@ export function App() {
                   <div className="empty">No active battles.</div>
                 ) : (
                   <div className="grid">
-                    {battles.map((b) => (
-                      <div className="card" key={b.id}>
-                        <div className="badge-row">
-                          <span className="badge badge-warn">
-                            {b.status.toUpperCase()}
-                          </span>
-                          <span className="badge tabular">
-                            {b.marketCount} markets
-                          </span>
-                        </div>
-                        <div className="question">{b.title}</div>
-                        {b.standings.map((s) => (
-                          <div className="meta-row" key={s.communityId}>
-                            <span>
-                              #{s.rank} <strong>{s.communityName}</strong> (
-                              {s.platform.toUpperCase()})
+                    {battles.map((b) => {
+                      const alreadyJoined = Boolean(
+                        selectedCommunity &&
+                          b.standings.some(
+                            (s) => s.communityId === selectedCommunity.id,
+                          ),
+                      );
+                      return (
+                        <div className="card" key={b.id}>
+                          <div className="badge-row">
+                            <span
+                              className={`badge ${
+                                b.status === 'active' ? 'badge-warn' : 'badge-yes'
+                              }`}
+                            >
+                              {b.status.toUpperCase()}
                             </span>
-                            <span>
-                              {s.accuracyPercent}% · $
-                              {s.totalVolume.toLocaleString()}
+                            {b.prizePoolUsdc > 0 && (
+                              <span className="badge badge-yes tabular">
+                                ${b.prizePoolUsdc.toLocaleString()} USDC Prize
+                              </span>
+                            )}
+                            <span className="badge tabular">
+                              {b.marketCount} markets
                             </span>
                           </div>
-                        ))}
-                        <div className="actions-row">
-                          <button
-                            className="btn btn-primary"
-                            onClick={() => handleJoinBattle(b.id)}
-                          >
-                            <Swords size={13} /> Enter Battle
-                          </button>
+                          <div className="question">{b.title}</div>
+                          {b.description && (
+                            <div
+                              style={{
+                                fontSize: 12,
+                                color: 'var(--text-secondary)',
+                              }}
+                            >
+                              {b.description}
+                            </div>
+                          )}
+                          <div className="meta-row">
+                            <span>Ends {formatResolutionDate(b.endsAt)}</span>
+                            <span>
+                              {b.standings.length}{' '}
+                              {b.standings.length === 1
+                                ? 'community'
+                                : 'communities'}
+                            </span>
+                          </div>
+                          {b.standings.map((s) => (
+                            <div className="meta-row" key={s.communityId}>
+                              <span>
+                                #{s.rank} <strong>{s.communityName}</strong> (
+                                {s.platform.toUpperCase()})
+                              </span>
+                              <span>
+                                {s.accuracyPercent}% · $
+                                {s.totalVolume.toLocaleString()}
+                              </span>
+                            </div>
+                          ))}
+                          <div className="actions-row">
+                            {b.status === 'completed' ? (
+                              <span className="badge badge-yes">
+                                <Trophy size={11} /> Completed
+                              </span>
+                            ) : alreadyJoined ? (
+                              <button className="btn" disabled>
+                                <CheckCircle2 size={13} /> Joined Battle
+                              </button>
+                            ) : (
+                              <button
+                                className="btn btn-primary"
+                                onClick={() => handleJoinBattle(b.id)}
+                              >
+                                <Swords size={13} /> Enter Battle
+                              </button>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </section>

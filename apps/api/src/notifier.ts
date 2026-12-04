@@ -456,6 +456,128 @@ export class ResultNotifier {
     return { sent, failed };
   }
 
+  async broadcastBattleCreated(params: {
+    battleTitle: string;
+    description?: string | null;
+    prizePoolUsdc: number;
+    endsAt: string;
+    explorerUrl?: string | null;
+    dashboardUrl?: string | null;
+    targets: NotificationTarget[];
+  }): Promise<{ sent: number; failed: number }> {
+    let sent = 0;
+    let failed = 0;
+
+    const endsFormatted = formatUtcDate(params.endsAt);
+    const solscanHtml = params.explorerUrl
+      ? `\n🔗 <a href="${params.explorerUrl}">View on Solscan</a>`
+      : '';
+    const solscanMd = params.explorerUrl
+      ? `\n🔗 [View on Solscan](${params.explorerUrl})`
+      : '';
+
+    const prizeHtml =
+      params.prizePoolUsdc > 0
+        ? `💰 Prize Pool: <b>$${params.prizePoolUsdc.toLocaleString()} USDC</b>`
+        : `🏆 Prize: <b>Community Bragging Rights</b>`;
+    const prizeMd =
+      params.prizePoolUsdc > 0
+        ? `💰 Prize Pool: **$${params.prizePoolUsdc.toLocaleString()} USDC**`
+        : `🏆 Prize: **Community Bragging Rights**`;
+
+    const isPublicHttps = Boolean(
+      params.dashboardUrl && params.dashboardUrl.startsWith('https://'),
+    );
+
+    const tgText = [
+      `⚔️ <b>NEW CROSS-COMMUNITY BATTLE CHALLENGE!</b>`,
+      ``,
+      `<b>${escapeHtml(params.battleTitle)}</b>`,
+      params.description ? `<i>${escapeHtml(params.description)}</i>` : '',
+      ``,
+      prizeHtml,
+      `📅 Ends: <b>${endsFormatted}</b>${solscanHtml}`,
+      ``,
+      `🏘️ Community admins &amp; owners can enter this battle from the <b>Owner Dashboard → Battles</b> tab!`,
+    ]
+      .filter((l, idx) => l !== '' || idx === 1 || idx === 4 || idx === 7)
+      .join('\n');
+
+    const tgMarkup = isPublicHttps
+      ? {
+          inline_keyboard: [
+            [
+              {
+                text: '⚔️ Join via Dashboard',
+                url: params.dashboardUrl!,
+              },
+            ],
+          ],
+        }
+      : undefined;
+
+    const discordPayload: Record<string, unknown> = {
+      embeds: [
+        {
+          color: 0xf59e0b,
+          author: {
+            name: '⚔️ NEW CROSS-COMMUNITY BATTLE CHALLENGE',
+          },
+          title: params.battleTitle,
+          description: [
+            params.description ? `*${params.description}*` : '',
+            prizeMd,
+            `📅 Ends: **${endsFormatted}**${solscanMd}`,
+            '',
+            '🏘️ Community admins & owners can enter this battle from the **Owner Dashboard → Battles** tab!',
+          ]
+            .filter((l, idx) => l !== '' || idx === 3)
+            .join('\n'),
+        },
+      ],
+      ...(isPublicHttps
+        ? {
+            components: [
+              {
+                type: 1,
+                components: [
+                  {
+                    type: 2,
+                    style: 5,
+                    label: '⚔️ Join via Dashboard',
+                    url: params.dashboardUrl!,
+                  },
+                ],
+              },
+            ],
+          }
+        : {}),
+    };
+
+    for (const target of params.targets) {
+      if (target.platform === 'telegram' && this.telegramBotToken) {
+        if (target.platformCommunityId.startsWith('dm:')) continue;
+        const ok = await this.postTelegram(
+          target.platformCommunityId,
+          tgText,
+          tgMarkup,
+        );
+        if (ok) sent += 1;
+        else failed += 1;
+      } else if (target.platform === 'discord' && this.discordBotToken) {
+        if (target.platformCommunityId.startsWith('dm:')) continue;
+        const ok = await this.postDiscord(
+          target.platformCommunityId,
+          discordPayload,
+        );
+        if (ok) sent += 1;
+        else failed += 1;
+      }
+    }
+
+    return { sent, failed };
+  }
+
   async broadcastBattleWinner(params: {
     battleTitle: string;
     winnerCommunityName: string;

@@ -2202,9 +2202,10 @@ export class PostgresProtocolService implements ProtocolService {
       })
       .returning();
 
+    let explorerUrl: string | null = null;
     if (this.solana) {
       const shortBattleId = battle.id.replace(/-/g, '').slice(0, 32);
-      await this.solana
+      const onchain = await this.solana
         .createAndFundBattle({
           battleId: shortBattleId,
           endsAtUnix: Math.floor(endsAt.getTime() / 1000),
@@ -2212,7 +2213,9 @@ export class PostgresProtocolService implements ProtocolService {
         })
         .catch((err) => {
           console.error('[api] On-chain createAndFundBattle failed:', err);
+          return null;
         });
+      explorerUrl = onchain?.explorerUrl ?? null;
     }
 
     if (params.communityIds.length > 0) {
@@ -2245,6 +2248,35 @@ export class PostgresProtocolService implements ProtocolService {
           .values({ battleId: battle.id, marketId: row.id })
           .onConflictDoNothing();
       }
+    }
+
+    // Broadcast new battle challenge to all registered active communities
+    const registeredCommunities = await this.db
+      .select()
+      .from(communities)
+      .where(
+        and(eq(communities.isActive, true), eq(communities.status, 'active')),
+      );
+
+    if (registeredCommunities.length > 0) {
+      await this.notifier
+        .broadcastBattleCreated({
+          battleTitle: battle.title,
+          description: battle.description,
+          prizePoolUsdc: battle.prizePoolUsdc,
+          endsAt: battle.endsAt.toISOString(),
+          explorerUrl,
+          dashboardUrl:
+            process.env.DASHBOARD_URL || process.env.WEB_BASE_URL || null,
+          targets: registeredCommunities.map((c) => ({
+            platform: c.platform,
+            platformCommunityId: c.platformCommunityId,
+            communityName: c.name,
+          })),
+        })
+        .catch((err) => {
+          console.error('[api] Failed to broadcast new battle:', err);
+        });
     }
 
     return this.toBattleView(battle);

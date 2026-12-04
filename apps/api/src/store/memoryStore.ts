@@ -1553,6 +1553,28 @@ export class MemoryProtocolService implements ProtocolService {
     };
 
     this.battles.set(battle.id, battle);
+
+    const targets = [...this.communities.values()]
+      .filter((c) => c.isActive && c.status === 'active')
+      .map((c) => ({
+        platform: c.platform,
+        platformCommunityId: c.platformCommunityId,
+        communityName: c.name,
+      }));
+    if (targets.length > 0) {
+      await this.notifier
+        .broadcastBattleCreated({
+          battleTitle: battle.title,
+          description: battle.description,
+          prizePoolUsdc: battle.prizePoolUsdc,
+          endsAt: battle.endsAt,
+          dashboardUrl:
+            process.env.DASHBOARD_URL || process.env.WEB_BASE_URL || null,
+          targets,
+        })
+        .catch(() => {});
+    }
+
     return this.toBattleView(battle);
   }
 
@@ -1609,6 +1631,28 @@ export class MemoryProtocolService implements ProtocolService {
       jupiterMarketIds: new Set(marketIds),
     };
     this.battles.set(battle.id, battle);
+
+    const targets = [...this.communities.values()]
+      .filter((c) => c.isActive && c.status === 'active')
+      .map((c) => ({
+        platform: c.platform,
+        platformCommunityId: c.platformCommunityId,
+        communityName: c.name,
+      }));
+    if (targets.length > 0) {
+      await this.notifier
+        .broadcastBattleCreated({
+          battleTitle: battle.title,
+          description: battle.description,
+          prizePoolUsdc: battle.prizePoolUsdc,
+          endsAt: battle.endsAt,
+          dashboardUrl:
+            process.env.DASHBOARD_URL || process.env.WEB_BASE_URL || null,
+          targets,
+        })
+        .catch(() => {});
+    }
+
     return this.toBattleView(battle);
   }
 
