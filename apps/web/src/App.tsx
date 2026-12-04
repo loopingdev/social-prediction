@@ -23,6 +23,7 @@ import {
   LogOut,
   Megaphone,
   PauseCircle,
+  Pin,
   Plus,
   Power,
   RefreshCw,
@@ -1292,25 +1293,32 @@ export function App() {
                         </span>
                       </div>
 
-                      <div className="meta-row">
-                        <span>Vol ${m.totalVolume.toLocaleString()}</span>
-                        <span>Resolves {formatResolutionDate(m.closesAt)}</span>
-                      </div>
-
-                      <div className="actions-row">
+                      <div className="card-footer-split">
+                        <div className="card-footer-meta">
+                          <span>
+                            Vol{' '}
+                            <strong style={{ color: 'var(--text-secondary)' }}>
+                              ${m.totalVolume.toLocaleString()}
+                            </strong>
+                          </span>
+                          <span>
+                            Resolves {formatResolutionDate(m.closesAt)}
+                          </span>
+                        </div>
                         {m.curated ? (
                           <button
                             className="btn btn-danger"
+                            style={{ borderRadius: 999, padding: '7px 14px' }}
                             onClick={() => handleUncurate(m)}
                           >
                             <Trash2 size={13} /> Remove
                           </button>
                         ) : (
                           <button
-                            className="btn btn-primary"
+                            className="btn btn-curate"
                             onClick={() => handleCurate(m)}
                           >
-                            <Bookmark size={13} /> Curate to Group
+                            <Pin size={13} /> Curate to Group
                           </button>
                         )}
                       </div>
