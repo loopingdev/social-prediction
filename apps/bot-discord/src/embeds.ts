@@ -241,17 +241,43 @@ export function buildBattleEmbed(battle: BattleView): EmbedBuilder {
   const medals = ['🥇', '🥈', '🥉'];
   const standingLines =
     battle.standings.length === 0
-      ? ['No communities have entered yet. Click **Join Battle** below!']
+      ? ['No communities have entered yet. Admins can join via **Dashboard → Battles** or click **Join** below!']
       : battle.standings.map((s) => {
           const prefix = medals[s.rank - 1] ?? `${s.rank}.`;
           return `${prefix} **${s.communityName}** (${s.platform.toUpperCase()}) — **${s.accuracyPercent}%** accuracy · $${s.totalVolume.toLocaleString()} vol · ${s.activeTraders} traders`;
         });
 
+  const marketLines =
+    battle.markets && battle.markets.length > 0
+      ? [
+          '',
+          '📊 **Eligible Battle Markets:**',
+          ...battle.markets
+            .slice(0, 6)
+            .map((m) => `• \`#${m.shortId}\` ${m.question}`),
+        ]
+      : [];
+
   return new EmbedBuilder()
     .setColor(0xf59e0b)
     .setTitle(`⚔️ ${battle.title}`)
     .setDescription(
-      [battle.description, '', ...standingLines].filter((x) => x !== null).join('\n'),
+      [
+        battle.description || '',
+        battle.prizePoolUsdc > 0
+          ? `💰 Prize Pool: **$${battle.prizePoolUsdc.toLocaleString()} USDC**`
+          : '',
+        `🎯 **How to Win:** ${
+          battle.winCriteria ||
+          'Highest prediction accuracy (%) on battle markets (tie-breakers: volume, active traders).'
+        }`,
+        ...marketLines,
+        '',
+        '🏆 **Standings:**',
+        ...standingLines,
+      ]
+        .filter((x) => x !== '')
+        .join('\n'),
     )
     .setFooter({
       text: `${battle.marketCount} battle markets · Ends ${new Date(battle.endsAt).toLocaleDateString()}`,

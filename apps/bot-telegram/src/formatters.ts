@@ -144,11 +144,27 @@ export function formatBattleCard(battle: BattleView): string {
     `⚔️ <b>COMMUNITY BATTLE</b>`,
     `<b>${escapeHtml(battle.title)}</b>`,
     battle.description ? `<i>${escapeHtml(battle.description)}</i>` : '',
+    battle.prizePoolUsdc > 0
+      ? `💰 Prize Pool: <b>$${battle.prizePoolUsdc.toLocaleString()} USDC</b>`
+      : '',
+    `🎯 <b>How to Win:</b> ${escapeHtml(
+      battle.winCriteria ||
+        'Highest prediction accuracy (%) on battle markets (tie-breakers: volume, active traders).',
+    )}`,
     ``,
-  ].filter((l) => l !== '');
+  ].filter((l, idx) => l !== '' || idx === 5);
 
+  if (battle.markets && battle.markets.length > 0) {
+    lines.push(`📊 <b>Eligible Battle Markets:</b>`);
+    for (const m of battle.markets.slice(0, 6)) {
+      lines.push(`• <code>#${m.shortId}</code> ${escapeHtml(m.question)}`);
+    }
+    lines.push(``);
+  }
+
+  lines.push(`🏆 <b>Standings:</b>`);
   if (battle.standings.length === 0) {
-    lines.push('No communities have joined yet.');
+    lines.push('No communities have joined yet. Admins can join via Dashboard → Battles.');
   } else {
     const medals = ['🥇', '🥈', '🥉'];
     for (const s of battle.standings) {

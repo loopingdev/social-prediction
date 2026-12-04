@@ -461,6 +461,8 @@ export class ResultNotifier {
     description?: string | null;
     prizePoolUsdc: number;
     endsAt: string;
+    markets?: Array<{ shortId: string; question: string }>;
+    winCriteria?: string;
     explorerUrl?: string | null;
     dashboardUrl?: string | null;
     targets: NotificationTarget[];
@@ -485,6 +487,26 @@ export class ResultNotifier {
         ? `💰 Prize Pool: **$${params.prizePoolUsdc.toLocaleString()} USDC**`
         : `🏆 Prize: **Community Bragging Rights**`;
 
+    const criteriaText =
+      params.winCriteria ||
+      'Highest share-weighted prediction accuracy (%) on the battle markets below (tie-breakers: total volume, then active traders). Winning community splits the prize pool!';
+
+    const battleMarketsList = (params.markets ?? []).slice(0, 6);
+    const marketsHtml =
+      battleMarketsList.length > 0
+        ? `\n📊 <b>Eligible Battle Markets:</b>\n` +
+          battleMarketsList
+            .map((m) => `• <code>#${m.shortId}</code> ${escapeHtml(m.question)}`)
+            .join('\n')
+        : '';
+    const marketsMd =
+      battleMarketsList.length > 0
+        ? `\n📊 **Eligible Battle Markets:**\n` +
+          battleMarketsList
+            .map((m) => `• \`#${m.shortId}\` ${m.question}`)
+            .join('\n')
+        : '';
+
     const isPublicHttps = Boolean(
       params.dashboardUrl && params.dashboardUrl.startsWith('https://'),
     );
@@ -496,11 +518,12 @@ export class ResultNotifier {
       params.description ? `<i>${escapeHtml(params.description)}</i>` : '',
       ``,
       prizeHtml,
-      `📅 Ends: <b>${endsFormatted}</b>${solscanHtml}`,
+      `📅 Ends: <b>${endsFormatted}</b>`,
+      `🎯 <b>How to Win:</b> ${escapeHtml(criteriaText)}${marketsHtml}${solscanHtml}`,
       ``,
       `🏘️ Community admins &amp; owners can enter this battle from the <b>Owner Dashboard → Battles</b> tab!`,
     ]
-      .filter((l, idx) => l !== '' || idx === 1 || idx === 4 || idx === 7)
+      .filter((l, idx) => l !== '' || idx === 1 || idx === 4 || idx === 8)
       .join('\n');
 
     const tgMarkup = isPublicHttps
@@ -527,11 +550,12 @@ export class ResultNotifier {
           description: [
             params.description ? `*${params.description}*` : '',
             prizeMd,
-            `📅 Ends: **${endsFormatted}**${solscanMd}`,
+            `📅 Ends: **${endsFormatted}**`,
+            `🎯 **How to Win:** ${criteriaText}${marketsMd}${solscanMd}`,
             '',
             '🏘️ Community admins & owners can enter this battle from the **Owner Dashboard → Battles** tab!',
           ]
-            .filter((l, idx) => l !== '' || idx === 3)
+            .filter((l, idx) => l !== '' || idx === 4)
             .join('\n'),
         },
       ],

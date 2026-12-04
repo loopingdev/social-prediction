@@ -195,6 +195,13 @@ export interface BattleStanding {
   totalResolvedShares: number;
 }
 
+export interface BattleMarketRef {
+  id: string;
+  shortId: string;
+  question: string;
+  status: MarketStatus;
+}
+
 export interface BattleView {
   id: string;
   title: string;
@@ -207,6 +214,8 @@ export interface BattleView {
   winnerCommunityName: string | null;
   rewardDistributedAt: string | null;
   marketCount: number;
+  markets?: BattleMarketRef[];
+  winCriteria?: string;
   standings: BattleStanding[];
   explorerUrl?: string | null;
   broadcastSent?: number;

@@ -132,6 +132,7 @@ export function App() {
   const [battlePrize, setBattlePrize] = useState('500');
   const [battleDays, setBattleDays] = useState('7');
   const [battleCommunityIds, setBattleCommunityIds] = useState<string[]>([]);
+  const [battleMarketIds, setBattleMarketIds] = useState<string[]>([]);
   const [addCommByBattle, setAddCommByBattle] = useState<Record<string, string>>(
     {},
   );
@@ -275,12 +276,18 @@ export function App() {
     if (tab === 'admin' || tab === 'admin-communities') {
       setLoading(true);
       try {
-        const [allComms, bList] = await Promise.all([
+        const [allComms, bList, jupList] = await Promise.all([
           dashboardApi.listAllCommunities(),
           dashboardApi.listBattles(),
+          adminActor
+            ? dashboardApi
+                .listMarkets(adminActor, { filter: 'trending', limit: 12 })
+                .catch(() => [])
+            : Promise.resolve([]),
         ]);
         setAllCommunities(allComms);
         setBattles(bList);
+        if (jupList.length > 0) setJupiterMarkets(jupList);
       } catch (err) {
         showToast(
           err instanceof Error ? err.message : 'Failed to load admin data',
@@ -589,10 +596,14 @@ export function App() {
         durationDays: Number(battleDays) || 7,
         prizePoolUsdc: Number(battlePrize) || 0,
         communityIds: battleCommunityIds,
+        ...(battleMarketIds.length > 0
+          ? { jupiterMarketIds: battleMarketIds }
+          : {}),
       });
       setBattleTitle('');
       setBattleDesc('');
       setBattleCommunityIds([]);
+      setBattleMarketIds([]);
       showToast(
         created.broadcastSent
           ? `Battle "${created.title}" created & announced to ${created.broadcastSent} community(ies)`
@@ -1633,6 +1644,57 @@ export function App() {
                               {b.description}
                             </div>
                           )}
+                          <div
+                            style={{
+                              fontSize: 12,
+                              color: 'var(--text-secondary)',
+                              background: 'var(--bg-elevated)',
+                              border: '1px solid var(--border)',
+                              borderRadius: 6,
+                              padding: '8px 10px',
+                            }}
+                          >
+                            <strong>How to Win:</strong>{' '}
+                            {b.winCriteria ||
+                              'Highest share-weighted prediction accuracy (%) on the battle markets below (tie-breakers: total volume, then active traders).'}
+                          </div>
+                          {b.markets && b.markets.length > 0 && (
+                            <div
+                              style={{
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: 4,
+                              }}
+                            >
+                              <div
+                                style={{
+                                  fontSize: 11,
+                                  fontWeight: 600,
+                                  color: 'var(--text-muted)',
+                                  textTransform: 'uppercase',
+                                }}
+                              >
+                                Eligible Battle Markets ({b.markets.length})
+                              </div>
+                              {b.markets.slice(0, 6).map((m) => (
+                                <div
+                                  key={m.id}
+                                  style={{
+                                    fontSize: 12,
+                                    color: 'var(--text-primary)',
+                                    display: 'flex',
+                                    gap: 6,
+                                    alignItems: 'baseline',
+                                  }}
+                                >
+                                  <span className="badge mono">
+                                    #{m.shortId}
+                                  </span>
+                                  <span>{m.question}</span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
                           <div className="meta-row">
                             <span>Ends {formatResolutionDate(b.endsAt)}</span>
                             <span>
@@ -2047,6 +2109,22 @@ export function App() {
                 </div>
                 <div
                   style={{
+                    fontSize: 12,
+                    color: 'var(--text-secondary)',
+                    background: 'var(--bg-elevated)',
+                    border: '1px solid var(--border)',
+                    borderRadius: 6,
+                    padding: '8px 12px',
+                  }}
+                >
+                  <strong>How Battles Work:</strong> Participating communities
+                  compete on the selected battle markets below. Winner is ranked
+                  by <strong>highest share-weighted prediction accuracy (%)</strong>{' '}
+                  across resolved battle markets (tie-breakers: total volume →
+                  active traders). The #1 community splits the USDC prize pool.
+                </div>
+                <div
+                  style={{
                     display: 'grid',
                     gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
                     gap: 10,
@@ -2120,6 +2198,44 @@ export function App() {
                       })}
                   </div>
                 </div>
+
+                {jupiterMarkets.length > 0 && (
+                  <div>
+                    <div
+                      style={{
+                        fontSize: 12,
+                        color: 'var(--text-muted)',
+                        marginBottom: 8,
+                      }}
+                    >
+                      Select specific battle markets (optional — leave unselected
+                      to auto-attach top 5 trending markets):
+                    </div>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      {jupiterMarkets.slice(0, 10).map((m) => {
+                        const checked = battleMarketIds.includes(m.id);
+                        return (
+                          <button
+                            key={m.id}
+                            type="button"
+                            className={`btn ${checked ? 'btn-primary' : ''}`}
+                            style={{ fontSize: 12 }}
+                            onClick={() =>
+                              setBattleMarketIds((prev) =>
+                                prev.includes(m.id)
+                                  ? prev.filter((id) => id !== m.id)
+                                  : [...prev, m.id],
+                              )
+                            }
+                          >
+                            #{m.shortId} · {m.question.slice(0, 42)}
+                            {m.question.length > 42 ? '…' : ''}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 <div className="actions-row">
                   <button type="submit" className="btn btn-primary">

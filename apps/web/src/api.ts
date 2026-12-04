@@ -247,6 +247,7 @@ export const dashboardApi = {
     durationDays: number;
     prizePoolUsdc: number;
     communityIds: string[];
+    jupiterMarketIds?: string[];
   }) => apiRequest<BattleView>('POST', '/v1/admin/battles', params),
 
   adminAddCommunityToBattle: (battleId: string, communityId: string) =>

@@ -2021,8 +2021,14 @@ export class PostgresProtocolService implements ProtocolService {
       .where(eq(battleCommunities.battleId, battle.id));
 
     const bMarkets = await this.db
-      .select({ marketId: battleMarkets.marketId })
+      .select({
+        marketId: battleMarkets.marketId,
+        shortId: markets.shortId,
+        question: markets.question,
+        status: markets.status,
+      })
       .from(battleMarkets)
+      .innerJoin(markets, eq(battleMarkets.marketId, markets.id))
       .where(eq(battleMarkets.battleId, battle.id));
     const marketIdSet = new Set(bMarkets.map((m) => m.marketId));
 
@@ -2089,6 +2095,14 @@ export class PostgresProtocolService implements ProtocolService {
       winnerCommunityName,
       rewardDistributedAt: battle.rewardDistributedAt?.toISOString() ?? null,
       marketCount: marketIdSet.size,
+      markets: bMarkets.map((m) => ({
+        id: m.marketId,
+        shortId: m.shortId,
+        question: m.question,
+        status: m.status,
+      })),
+      winCriteria:
+        'Highest share-weighted prediction accuracy (%) on battle markets (tie-breakers: total volume, then active traders). Winning community splits the USDC prize pool.',
       standings: rankBattleCommunities(statsInputs),
     };
   }
@@ -2250,6 +2264,8 @@ export class PostgresProtocolService implements ProtocolService {
       }
     }
 
+    const view = await this.toBattleView(battle);
+
     // Broadcast new battle challenge to all registered active communities
     const registeredCommunities = await this.db
       .select()
@@ -2266,6 +2282,8 @@ export class PostgresProtocolService implements ProtocolService {
           description: battle.description,
           prizePoolUsdc: battle.prizePoolUsdc,
           endsAt: battle.endsAt.toISOString(),
+          markets: view.markets ?? [],
+          winCriteria: view.winCriteria,
           explorerUrl,
           dashboardUrl:
             process.env.DASHBOARD_URL || process.env.WEB_BASE_URL || null,
@@ -2282,7 +2300,6 @@ export class PostgresProtocolService implements ProtocolService {
       broadcastSent = broadcastRes.sent;
     }
 
-    const view = await this.toBattleView(battle);
     return {
       ...view,
       explorerUrl: explorerUrl ?? view.explorerUrl ?? null,

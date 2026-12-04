@@ -1517,6 +1517,14 @@ export class MemoryProtocolService implements ProtocolService {
       winnerCommunityName: winnerComm?.name ?? null,
       rewardDistributedAt: battle.rewardDistributedAt,
       marketCount: battle.jupiterMarketIds.size,
+      markets: [...battle.jupiterMarketIds].map((id) => ({
+        id,
+        shortId: id.slice(-8).toUpperCase(),
+        question: id,
+        status: 'open' as const,
+      })),
+      winCriteria:
+        'Highest share-weighted prediction accuracy (%) on battle markets (tie-breakers: total volume, then active traders). Winning community splits the USDC prize pool.',
       standings: rankBattleCommunities(statsInputs),
     };
   }
