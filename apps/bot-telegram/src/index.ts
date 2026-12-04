@@ -73,6 +73,12 @@ const pendingCustomBets = new Map<
   { shortId: string; side: 'yes' | 'no'; expiresAt: number }
 >();
 
+// Pending dispute reason prompts keyed by `${chatId}:${userId}`
+const pendingDisputes = new Map<
+  string,
+  { shortId: string; expiresAt: number }
+>();
+
 // Active faucet cooldown countdown timers keyed by `${chatId}:${userId}`
 const faucetCountdownTimers = new Map<string, ReturnType<typeof setInterval>>();
 
@@ -732,6 +738,52 @@ bot.command('link', async (ctx) => {
   }
 });
 
+bot.command('dispute', async (ctx) => {
+  if (!isGroupChat(ctx)) {
+    await ctx.reply(
+      'Disputes can only be filed inside the community group where the market lives.',
+    );
+    return;
+  }
+  const raw = (ctx.match || '').trim();
+  const firstSpace = raw.indexOf(' ');
+  const shortId = (firstSpace === -1 ? raw : raw.slice(0, firstSpace))
+    .replace(/^#/, '')
+    .trim();
+  const reason = firstSpace === -1 ? '' : raw.slice(firstSpace + 1).trim();
+
+  if (!shortId || reason.length < 5) {
+    await ctx.reply(
+      'Usage: <code>/dispute &lt;MARKET_ID&gt; &lt;reason&gt;</code>\nExample: <code>/dispute C12345 Official result was NO, see link</code>',
+      { parse_mode: 'HTML' },
+    );
+    return;
+  }
+
+  try {
+    const actor = await extractActor(ctx);
+    const updated = await api.disputeMarket(actor, shortId, reason);
+    const txNote = updated.explorerUrl
+      ? ` · <a href="${updated.explorerUrl}">View on Solscan</a>`
+      : '';
+    await ctx.reply(
+      `⚖️ ${mentionUser(ctx)} filed a dispute on <code>#${updated.shortId}</code> — payouts are frozen pending Council/Arbiter review${txNote}`,
+      { parse_mode: 'HTML', link_preview_options: { is_disabled: true } },
+    );
+  } catch (err) {
+    const msg =
+      err instanceof ProtocolApiError
+        ? err.message
+        : err instanceof Error
+          ? err.message
+          : 'Dispute failed';
+    await ctx.reply(
+      `❌ ${mentionUser(ctx)} <b>Dispute Failed:</b> ${escapeHtml(msg)}`,
+      { parse_mode: 'HTML' },
+    );
+  }
+});
+
 bot.command('battle', async (ctx) => {
   if (!isGroupChat(ctx)) {
     await ctx.reply(
@@ -953,6 +1005,51 @@ bot.on('callback_query:data', async (ctx) => {
       return;
     }
 
+    if (data.startsWith('dispute_start:')) {
+      if (!isGroupChat(ctx) || !ctx.from || !ctx.chat) {
+        await ctx
+          .answerCallbackQuery({
+            text: 'Disputes can only be filed inside community groups.',
+            show_alert: true,
+          })
+          .catch(() => {});
+        return;
+      }
+      const shortId = data.slice('dispute_start:'.length);
+      const key = `${ctx.chat.id}:${ctx.from.id}`;
+      pendingDisputes.set(key, {
+        shortId,
+        expiresAt: Date.now() + 5 * 60 * 1000,
+      });
+      await ctx
+        .answerCallbackQuery({ text: `Reply with your dispute reason for #${shortId}` })
+        .catch(() => {});
+      await ctx.reply(
+        `⚖️ ${mentionUser(ctx)}, reply to this message with your brief <b>dispute reason</b> for <code>#${shortId}</code> (min 5 characters):\n<i>Only traders holding a position in this market can file a dispute.</i>`,
+        {
+          parse_mode: 'HTML',
+          reply_markup: { force_reply: true, selective: true },
+        },
+      );
+      return;
+    }
+
+    if (data.startsWith('finalize:')) {
+      const shortId = data.slice('finalize:'.length);
+      const updated = await api.finalizeMarket(actor, shortId);
+      await ctx
+        .answerCallbackQuery({ text: `Market #${shortId} finalized!` })
+        .catch(() => {});
+      const txNote = updated.explorerUrl
+        ? ` · <a href="${updated.explorerUrl}">View on Solscan</a>`
+        : '';
+      await ctx.reply(
+        `🏁 ${mentionUser(ctx)} finalized <code>#${updated.shortId}</code> — Outcome: <b>${(updated.outcome || 'RESOLVED').toUpperCase()}</b>${txNote}`,
+        { parse_mode: 'HTML', link_preview_options: { is_disabled: true } },
+      );
+      return;
+    }
+
     if (data.startsWith('claim:')) {
       const shortId = data.slice('claim:'.length);
       const res = await api.claimWinnings(actor, shortId);
@@ -984,9 +1081,14 @@ bot.on('callback_query:data', async (ctx) => {
     if (
       data.startsWith('trade_quick:') ||
       data.startsWith('trade:') ||
-      data.startsWith('claim:')
+      data.startsWith('claim:') ||
+      data.startsWith('finalize:')
     ) {
-      const actionName = data.startsWith('claim:') ? 'Claim' : 'Bet';
+      const actionName = data.startsWith('claim:')
+        ? 'Claim'
+        : data.startsWith('finalize:')
+          ? 'Finalize'
+          : 'Bet';
       await ctx
         .reply(
           `❌ ${mentionUser(ctx)} <b>${actionName} Failed:</b> ${escapeHtml(msg)}`,
@@ -1004,6 +1106,57 @@ bot.on('message:text', async (ctx) => {
   if (text.startsWith('/')) return;
 
   const key = `${ctx.chat.id}:${ctx.from.id}`;
+
+  // Check if the user is replying with a dispute reason
+  const pendingDispute = pendingDisputes.get(key);
+  if (pendingDispute) {
+    if (Date.now() > pendingDispute.expiresAt) {
+      pendingDisputes.delete(key);
+    } else {
+      if (text.length < 5) {
+        await ctx.reply(
+          '⚠️ Please provide a brief dispute reason (at least 5 characters).',
+        );
+        return;
+      }
+      pendingDisputes.delete(key);
+      try {
+        const actor = await extractActor(ctx);
+        const updated = await api.disputeMarket(
+          actor,
+          pendingDispute.shortId,
+          text,
+        );
+        const txNote = updated.explorerUrl
+          ? ` · <a href="${updated.explorerUrl}">View on Solscan</a>`
+          : '';
+        await ctx.reply(
+          `⚖️ ${mentionUser(ctx)} filed a dispute on <code>#${updated.shortId}</code> — payouts are frozen pending Council/Arbiter review${txNote}`,
+          {
+            parse_mode: 'HTML',
+            link_preview_options: { is_disabled: true },
+            reply_parameters: { message_id: ctx.message.message_id },
+          },
+        );
+      } catch (err) {
+        const msg =
+          err instanceof ProtocolApiError
+            ? err.message
+            : err instanceof Error
+              ? err.message
+              : 'Dispute failed';
+        await ctx.reply(
+          `❌ ${mentionUser(ctx)} <b>Dispute Failed:</b> ${escapeHtml(msg)}`,
+          {
+            parse_mode: 'HTML',
+            reply_parameters: { message_id: ctx.message.message_id },
+          },
+        );
+      }
+      return;
+    }
+  }
+
   const pending = pendingCustomBets.get(key);
   if (!pending) return;
 
@@ -1087,6 +1240,7 @@ async function syncTelegramCommands() {
         { command: 'portfolio', description: 'View your open positions' },
         { command: 'balance', description: 'Check balance & trader stats' },
         { command: 'leaderboard', description: 'Top traders in this group' },
+        { command: 'dispute', description: 'Dispute a proposed community market outcome' },
         { command: 'battle', description: 'Cross-Community Prediction Battles' },
         { command: 'faucet', description: 'Claim 1,000 Test USDC' },
         { command: 'activate', description: 'Link this group to Owner Dashboard (admins)' },

@@ -632,7 +632,6 @@ export class PostgresProtocolService implements ProtocolService {
           and(
             eq(markets.scope, 'community'),
             eq(markets.communityId, community.id),
-            eq(markets.status, 'open'),
           ),
         )
         .orderBy(desc(markets.createdAt))
@@ -1493,14 +1492,31 @@ export class PostgresProtocolService implements ProtocolService {
     }
 
     let challengeHours = this.governance.challengeWindowHours;
+    let disputeBondUsdc = this.governance.disputeBondUsdc;
+    let targetCommunity: typeof communities.$inferSelect | null = null;
     if (commRow.communityId) {
       const [c] = await this.db
-        .select({ challengeWindowHours: communities.challengeWindowHours })
+        .select()
         .from(communities)
         .where(eq(communities.id, commRow.communityId))
         .limit(1);
-      if (c) challengeHours = c.challengeWindowHours;
+      if (c) {
+        targetCommunity = c;
+        challengeHours = c.challengeWindowHours;
+        disputeBondUsdc = c.disputeBondUsdc;
+      }
     }
+
+    const targets =
+      targetCommunity && targetCommunity.isActive
+        ? [
+            {
+              platform: targetCommunity.platform,
+              platformCommunityId: targetCommunity.platformCommunityId,
+              communityName: targetCommunity.name,
+            },
+          ]
+        : [];
 
     let txExplorerUrl: string | null = null;
     if (this.solana && commRow.onchainPubkey) {
@@ -1525,7 +1541,15 @@ export class PostgresProtocolService implements ProtocolService {
         .returning();
       await this.creditWinners(commRow.id, params.outcome);
       const summary = await this.toCommunityMarketSummary(updated);
-      return txExplorerUrl ? { ...summary, explorerUrl: txExplorerUrl } : summary;
+      const finalSummary = txExplorerUrl
+        ? { ...summary, explorerUrl: txExplorerUrl }
+        : summary;
+      if (targets.length > 0) {
+        await this.notifier
+          .broadcastMarketResult(finalSummary, targets)
+          .catch(() => {});
+      }
+      return finalSummary;
     }
 
     const challengeEndsAt = new Date(
@@ -1543,7 +1567,15 @@ export class PostgresProtocolService implements ProtocolService {
       .returning();
 
     const summary = await this.toCommunityMarketSummary(updated);
-    return txExplorerUrl ? { ...summary, explorerUrl: txExplorerUrl } : summary;
+    const proposedSummary = txExplorerUrl
+      ? { ...summary, explorerUrl: txExplorerUrl }
+      : summary;
+    if (targets.length > 0) {
+      await this.notifier
+        .broadcastResolutionProposal(proposedSummary, disputeBondUsdc, targets)
+        .catch(() => {});
+    }
+    return proposedSummary;
   }
 
   async finalizeMarket(params: {
@@ -1666,7 +1698,31 @@ export class PostgresProtocolService implements ProtocolService {
       .returning();
 
     const summary = await this.toCommunityMarketSummary(updated);
-    return txExplorerUrl ? { ...summary, explorerUrl: txExplorerUrl } : summary;
+    const disputedSummary = txExplorerUrl
+      ? { ...summary, explorerUrl: txExplorerUrl }
+      : summary;
+    if (commRow.communityId) {
+      const [c] = await this.db
+        .select()
+        .from(communities)
+        .where(eq(communities.id, commRow.communityId))
+        .limit(1);
+      if (c && c.isActive) {
+        const disputerLabel = params.actor.handle
+          ? `@${params.actor.handle}`
+          : user.displayName;
+        await this.notifier
+          .broadcastMarketDisputed(disputedSummary, disputerLabel, params.reason.trim(), [
+            {
+              platform: c.platform,
+              platformCommunityId: c.platformCommunityId,
+              communityName: c.name,
+            },
+          ])
+          .catch(() => {});
+      }
+    }
+    return disputedSummary;
   }
 
   async ruleDispute(params: {

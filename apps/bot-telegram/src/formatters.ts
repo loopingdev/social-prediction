@@ -113,6 +113,11 @@ export function marketKeyboard(
       .row()
       .text('⚙️ My Bet Size', 'my_bet_size')
       .text('🔄 Refresh Price', refreshCb);
+  } else if (market.status === 'proposed' && market.source === 'community') {
+    kb.text('⚠️ Dispute Outcome', `dispute_start:${market.shortId}`).text(
+      '✅ Finalize',
+      `finalize:${market.shortId}`,
+    );
   } else if (
     (market.status === 'resolved' || market.status === 'cancelled') &&
     market.source === 'community'

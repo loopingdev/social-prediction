@@ -581,11 +581,11 @@ export class MemoryProtocolService implements ProtocolService {
         .slice(0, limit);
     }
 
-    // 2. If filtering for curated feed: curated Jupiter markets + approved community markets
+    // 2. If filtering for curated feed: curated Jupiter markets + community markets (open, proposed, disputed, resolved)
     if (params.filter === 'curated') {
       if (!community) return [];
       const commMarkets = [...this.communityMarkets.values()]
-        .filter((m) => m.communityId === community.id && m.status === 'open')
+        .filter((m) => m.communityId === community.id)
         .map((m) => this.toCommunityMarketSummary(m));
 
       const curated: MarketSummary[] = [];
