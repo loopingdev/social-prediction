@@ -50,6 +50,7 @@ import {
   getStoredToken,
   setStoredToken,
 } from './api.ts';
+import { LandingPage } from './LandingPage.tsx';
 
 type Tab =
   | 'groups'
@@ -91,6 +92,7 @@ function formatResolutionDate(iso?: string | null): string {
 export function App() {
   const [owner, setOwner] = useState<DashboardOwnerView | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
+  const [showAuthModal, setShowAuthModal] = useState(false);
   const [tgLogin, setTgLogin] = useState<{
     code: string;
     botUsername: string;
@@ -852,75 +854,111 @@ export function App() {
 
   if (!owner) {
     return (
-      <div className="auth-shell">
-        <div className="auth-card">
-          <div className="brand">
-            <div className="brand-mark">
-              <BarChart3 size={16} />
-            </div>
-            <div>
-              <div className="brand-title">Social Prediction</div>
-              <div className="brand-sub">Community Owner Console</div>
-            </div>
-          </div>
+      <>
+        <LandingPage
+          onOpenAuth={() => setShowAuthModal(true)}
+          onchainStatus={onchainStatus}
+        />
 
-          <button
-            type="button"
-            className="btn btn-primary"
-            style={{ width: '100%', padding: '9px 12px' }}
-            onClick={handleStartTelegramLogin}
-          >
-            <Send size={14} /> Continue with Telegram
-          </button>
-
-          {tgLogin && (
-            <div className="notice-box">
-              <div style={{ color: 'var(--text)', fontWeight: 600 }}>
-                Waiting for Telegram confirmation
-              </div>
-              <div>
-                Open{' '}
-                <a
-                  href={tgLogin.deepLinkUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  @{tgLogin.botUsername}
-                </a>{' '}
-                and press Start, or send:
-              </div>
-              <code className="code-box">/start login_{tgLogin.code}</code>
-            </div>
-          )}
-
-          <button
-            type="button"
-            className="btn"
-            style={{ width: '100%', padding: '9px 12px' }}
-            disabled
-          >
-            Continue with Discord (Coming Soon)
-          </button>
-
+        {showAuthModal && (
           <div
-            style={{
-              fontSize: 12,
-              color: 'var(--text-muted)',
-              textAlign: 'center',
-            }}
+            className="modal-backdrop"
+            onClick={() => setShowAuthModal(false)}
           >
-            Sign in with your social account to activate communities, curate
-            Jupiter markets, and manage prediction battles.
+            <div
+              className="auth-card"
+              style={{ position: 'relative' }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                }}
+              >
+                <div className="brand" style={{ padding: 0 }}>
+                  <div className="brand-mark">
+                    <BarChart3 size={16} />
+                  </div>
+                  <div>
+                    <div className="brand-title">Social Prediction</div>
+                    <div className="brand-sub">Community Owner Console</div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => setShowAuthModal(false)}
+                  aria-label="Close"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{ width: '100%', padding: '10px 12px' }}
+                onClick={handleStartTelegramLogin}
+              >
+                <Send size={14} /> Continue with Telegram
+              </button>
+
+              {tgLogin && (
+                <div className="notice-box">
+                  <div style={{ color: 'var(--text)', fontWeight: 600 }}>
+                    Waiting for Telegram confirmation
+                  </div>
+                  <div>
+                    Open{' '}
+                    <a
+                      href={tgLogin.deepLinkUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      @{tgLogin.botUsername}
+                    </a>{' '}
+                    and press Start, or send:
+                  </div>
+                  <code className="code-box">/start login_{tgLogin.code}</code>
+                </div>
+              )}
+
+              <button
+                type="button"
+                className="btn"
+                style={{ width: '100%', padding: '9px 12px' }}
+                disabled
+              >
+                Continue with Discord (Coming Soon)
+              </button>
+
+              <div
+                style={{
+                  fontSize: 12,
+                  color: 'var(--text-muted)',
+                  textAlign: 'center',
+                }}
+              >
+                Sign in with your social account to activate communities, curate
+                prediction markets, and manage Cross-Community Battles.
+              </div>
+            </div>
           </div>
-        </div>
+        )}
 
         {toast && (
           <div className={`toast ${toast.isError ? 'error' : ''}`}>
-            {toast.isError ? <AlertCircle size={15} /> : <CheckCircle2 size={15} />}
+            {toast.isError ? (
+              <AlertCircle size={15} />
+            ) : (
+              <CheckCircle2 size={15} />
+            )}
             <span>{toast.msg}</span>
           </div>
         )}
-      </div>
+      </>
     );
   }
 

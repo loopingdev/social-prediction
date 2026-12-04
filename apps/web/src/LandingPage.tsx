@@ -1,0 +1,751 @@
+import {
+  ArrowRight,
+  Award,
+  BarChart3,
+  CheckCircle2,
+  Coins,
+  ExternalLink,
+  Gavel,
+  Layers,
+  Play,
+  Send,
+  Shield,
+  Sparkles,
+  Swords,
+  Users,
+  Zap,
+} from 'lucide-react';
+import { useEffect, useState } from 'react';
+import type { OnchainStatus } from './api.ts';
+
+interface LandingPageProps {
+  onOpenAuth: () => void;
+  onchainStatus: OnchainStatus | null;
+}
+
+const PROGRAM_ID = '5kyHMCBzPCukLVZ5p6CCbQFAtWNNoj4oY6U74LqB5wwQ';
+const USDC_MINT = 'EgFwejZD9YBLkMj74jyL6rNDVLbZortQw3n9BVGAzg69';
+const PROGRAM_SOLSCAN = `https://solscan.io/account/${PROGRAM_ID}?cluster=devnet`;
+const MINT_SOLSCAN = `https://solscan.io/token/${USDC_MINT}?cluster=devnet`;
+const DEPLOY_TX_SOLSCAN =
+  'https://solscan.io/tx/3B3U5LrksaFH4bm7iScUL13tN5BfZkcZEkyGNBk8aMMcSYN7Gwp4nUWcmgyUd1dk1MVve7vKomMQC5Bjb7KuYbQq?cluster=devnet';
+
+interface DemoScene {
+  id: string;
+  label: string;
+  command: string;
+  shortDesc: string;
+}
+
+const SCENES: DemoScene[] = [
+  {
+    id: 'start',
+    label: '1. /start & Faucet',
+    command: '/start',
+    shortDesc: 'Instant gasless Solana wallet + 1,000 Test USDC',
+  },
+  {
+    id: 'markets',
+    label: '2. /markets & Bet',
+    command: '/markets',
+    shortDesc: '1-tap H2H betting with atomic 1%+1% fee split',
+  },
+  {
+    id: 'tip',
+    label: '3. On-Chain /tip',
+    command: '/tip @alex 25',
+    shortDesc: 'Send SPL USDC to any @username in chat',
+  },
+  {
+    id: 'battle',
+    label: '4. Battle Payout',
+    command: '/battle',
+    shortDesc: 'Weighted on-chain USDC prizes on Solscan',
+  },
+];
+
+export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
+  const [sceneIdx, setSceneIdx] = useState(1); // Start on the signature /markets betting scene
+  const [autoPlay, setAutoPlay] = useState(true);
+  const [simYesPct, setSimYesPct] = useState(75);
+  const [simBetLog, setSimBetLog] = useState<string | null>(
+    '✅ @0xElephant bought 13.3 MOUZ on #75600570 for $10',
+  );
+  const [simMarketPage, setSimMarketPage] = useState(0);
+
+  const demoMarkets = [
+    {
+      shortId: '75600570',
+      category: 'ESPORTS',
+      question:
+        'Who will win: Counter-Strike: MOUZ vs Nemiga (BO3) - PGL Major Singapore Stage 3?',
+      yesLabel: 'MOUZ',
+      noLabel: 'Nemiga',
+      volume: '$14,820',
+      resolves: 'Dec 4, 2026, 15:00 UTC',
+    },
+    {
+      shortId: 'SOL250',
+      category: 'CRYPTO',
+      question: 'Will SOL close above $250 before Dec 31, 2026?',
+      yesLabel: 'YES',
+      noLabel: 'NO',
+      volume: '$84,210',
+      resolves: 'Dec 31, 2026, 23:59 UTC',
+    },
+    {
+      shortId: 'B9F2A1',
+      category: 'BATTLE',
+      question: '⚔️ Battle Market: Will BTC break a new ATH this week?',
+      yesLabel: 'YES',
+      noLabel: 'NO',
+      volume: '$9,450',
+      resolves: 'Dec 11, 2026, 18:00 UTC',
+    },
+  ];
+
+  useEffect(() => {
+    if (!autoPlay) return;
+    const timer = setInterval(() => {
+      setSceneIdx((prev) => (prev + 1) % SCENES.length);
+    }, 5500);
+    return () => clearInterval(timer);
+  }, [autoPlay]);
+
+  const activeMarket = demoMarkets[simMarketPage];
+  const simNoPct = 100 - simYesPct;
+
+  const handleSimBet = (side: 'yes' | 'no') => {
+    setAutoPlay(false);
+    const label = side === 'yes' ? activeMarket.yesLabel : activeMarket.noLabel;
+    const price = side === 'yes' ? simYesPct / 100 : simNoPct / 100;
+    const shares = (9.8 / Math.max(0.05, price)).toFixed(1);
+    setSimYesPct((prev) =>
+      side === 'yes' ? Math.min(92, prev + 2) : Math.max(8, prev - 2),
+    );
+    setSimBetLog(
+      `✅ @0xElephant bought ${shares} ${label} on #${activeMarket.shortId} for $10`,
+    );
+  };
+
+  const programUrl = onchainStatus?.programExplorerUrl || PROGRAM_SOLSCAN;
+  const mintUrl = onchainStatus?.mintExplorerUrl || MINT_SOLSCAN;
+
+  return (
+    <div className="landing-shell">
+      {/* Top Navbar */}
+      <header className="landing-nav">
+        <div className="landing-nav-inner">
+          <div className="brand" style={{ padding: 0 }}>
+            <div className="brand-mark">
+              <BarChart3 size={17} />
+            </div>
+            <div>
+              <div className="brand-title">Social Prediction Protocol</div>
+              <div className="brand-sub">Solana Devnet · Live</div>
+            </div>
+          </div>
+
+          <nav className="landing-nav-links">
+            <a href="#demo">Live Demo</a>
+            <a href="#how-it-works">How It Works</a>
+            <a href="#economics">Fee Split</a>
+            <a href="#onchain">On-Chain</a>
+          </nav>
+
+          <div className="controls">
+            <a
+              href={programUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn"
+            >
+              <span className="live-dot" /> Solscan{' '}
+              <ExternalLink size={12} />
+            </a>
+            <button className="btn btn-primary" onClick={onOpenAuth}>
+              Launch Console <ArrowRight size={13} />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Hero + Interactive Telegram Simulator */}
+      <section className="landing-hero" id="demo">
+        <div className="landing-hero-copy">
+          <div className="badge-row">
+            <span className="badge badge-yes">
+              <Sparkles size={11} /> LIVE ON SOLANA DEVNET
+            </span>
+            <span className="badge">TELEGRAM &amp; DISCORD NATIVE</span>
+          </div>
+
+          <h1 className="landing-h1">
+            Prediction markets inside the chats your community already lives in.
+          </h1>
+
+          <p className="landing-lead">
+            Turn any Telegram group or Discord server into a gasless Solana
+            prediction arena. Trade live Jupiter H2H markets and custom
+            community markets with 1-tap buttons, tip friends on-chain with{' '}
+            <code>/tip</code>, and earn <strong>1% of all group volume</strong>{' '}
+            automatically.
+          </p>
+
+          <div className="controls" style={{ gap: 10 }}>
+            <button
+              className="btn btn-primary"
+              style={{ padding: '11px 18px', fontSize: 13.5 }}
+              onClick={onOpenAuth}
+            >
+              Open Owner Dashboard <ArrowRight size={14} />
+            </button>
+            <a
+              href={programUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn"
+              style={{ padding: '11px 16px', fontSize: 13.5 }}
+            >
+              Inspect Anchor Program <ExternalLink size={13} />
+            </a>
+          </div>
+
+          <div className="landing-metrics">
+            <div className="landing-metric">
+              <strong>0 SOL</strong>
+              <span>Gas needed by users</span>
+            </div>
+            <div className="landing-metric">
+              <strong>1% + 1%</strong>
+              <span>Atomic Community / Protocol split</span>
+            </div>
+            <div className="landing-metric">
+              <strong>100%</strong>
+              <span>Verifiable Solscan tx links</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Interactive Animated Telegram Phone / Chat Simulator */}
+        <div className="tg-sim-wrap">
+          <div className="tg-scene-tabs">
+            {SCENES.map((s, idx) => (
+              <button
+                key={s.id}
+                type="button"
+                className={`tg-scene-pill ${sceneIdx === idx ? 'active' : ''}`}
+                onClick={() => {
+                  setAutoPlay(false);
+                  setSceneIdx(idx);
+                }}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="tg-phone">
+            <div className="tg-header">
+              <div className="tg-avatar">SP</div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div className="tg-chat-name">Solana Alpha Traders</div>
+                <div className="tg-chat-sub">
+                  1,248 members · @SocialPredictionBot online
+                </div>
+              </div>
+              <button
+                type="button"
+                className="tg-play-toggle"
+                onClick={() => setAutoPlay((p) => !p)}
+                title={autoPlay ? 'Auto-playing scenes' : 'Resume auto-play'}
+              >
+                <Play size={11} /> {autoPlay ? 'Auto' : 'Paused'}
+              </button>
+            </div>
+
+            <div className="tg-body" key={SCENES[sceneIdx].id}>
+              {/* Scene 0: /start & Faucet */}
+              {sceneIdx === 0 && (
+                <>
+                  <div className="tg-msg tg-msg-out">
+                    <span>/start</span>
+                    <span className="tg-time">14:02</span>
+                  </div>
+                  <div className="tg-msg tg-msg-in tg-anim-in">
+                    <div className="tg-bot-name">Social Prediction Bot</div>
+                    <div className="tg-text">
+                      <strong>🪐 Welcome to Social Prediction Protocol</strong>
+                      <br />
+                      <em>
+                        Your gasless Solana prediction market wallet for
+                        Telegram &amp; Discord.
+                      </em>
+                      <br />
+                      <br />
+                      💵 Balance: <strong>$1,000 USDC</strong>
+                      <br />
+                      🔑 Wallet: <code>7xKX...9pQz</code> ·{' '}
+                      <a
+                        href={programUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Solscan
+                      </a>
+                      <br />
+                      <br />
+                      1️⃣ Claim free Test USDC below
+                      <br />
+                      2️⃣ Add bot to your group &amp; run <code>/markets</code>
+                      <br />
+                      3️⃣ Bet in 1 tap &amp; win Cross-Community Battles!
+                    </div>
+                    <div className="tg-kb">
+                      <div className="tg-kb-row">
+                        <span className="tg-kb-btn tg-kb-btn-hl">
+                          💧 Claim 1,000 Test USDC
+                        </span>
+                        <span className="tg-kb-btn">💳 Deposit USDC</span>
+                      </div>
+                      <div className="tg-kb-row">
+                        <span className="tg-kb-btn">
+                          ➕ Add Bot to Your Group
+                        </span>
+                      </div>
+                      <div className="tg-kb-row">
+                        <span className="tg-kb-btn">⚙️ Quick Bet ($10)</span>
+                        <span className="tg-kb-btn">🔗 Link Discord</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="tg-msg tg-msg-in tg-anim-in-delay">
+                    <div className="tg-text">
+                      ✅ Minted <strong>$1,000 Test USDC</strong>!
+                      <br />
+                      💵 New balance: <strong>$1,000 USDC</strong>
+                      <br />
+                      🔗{' '}
+                      <a
+                        href={mintUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        View on Solscan
+                      </a>
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {/* Scene 1: Interactive /markets & 1-Tap Bet */}
+              {sceneIdx === 1 && (
+                <>
+                  <div className="tg-msg tg-msg-out">
+                    <span>/markets</span>
+                    <span className="tg-time">14:05</span>
+                  </div>
+                  <div className="tg-msg tg-msg-in tg-anim-in">
+                    <div className="tg-bot-name">Social Prediction Bot</div>
+                    <div className="tg-text">
+                      ⭐ 🪐 <strong>Jupiter · {activeMarket.category}</strong> ·{' '}
+                      <code>#{activeMarket.shortId}</code>
+                      <br />
+                      <br />
+                      <strong>{activeMarket.question}</strong>
+                      <br />
+                      <br />
+                      <div className="tg-sim-bar">
+                        <div
+                          className="tg-sim-bar-yes"
+                          style={{ width: `${simYesPct}%` }}
+                        />
+                      </div>
+                      <div className="tg-sim-odds">
+                        <span className="yes-text">
+                          🔵 {activeMarket.yesLabel} {simYesPct}% ($
+                          {(simYesPct / 100).toFixed(2)})
+                        </span>
+                        <span className="no-text">
+                          🔴 {activeMarket.noLabel} {simNoPct}% ($
+                          {(simNoPct / 100).toFixed(2)})
+                        </span>
+                      </div>
+                      <div style={{ marginTop: 6, fontSize: 11.5 }}>
+                        💰 Volume: <strong>{activeMarket.volume}</strong> · 📅{' '}
+                        {activeMarket.resolves}
+                        <br />
+                        📄 Market <strong>{simMarketPage + 1} / 3</strong> ·
+                        @0xElephant&apos;s view
+                      </div>
+                    </div>
+                    <div className="tg-kb">
+                      <div className="tg-kb-row">
+                        <button
+                          type="button"
+                          className="tg-kb-btn tg-kb-btn-hl"
+                          onClick={() => handleSimBet('yes')}
+                        >
+                          {activeMarket.yesLabel} · Quick Bet
+                        </button>
+                        <button
+                          type="button"
+                          className="tg-kb-btn"
+                          onClick={() => handleSimBet('no')}
+                        >
+                          {activeMarket.noLabel} · Quick Bet
+                        </button>
+                      </div>
+                      <div className="tg-kb-row">
+                        <button
+                          type="button"
+                          className="tg-kb-btn"
+                          onClick={() => {
+                            setAutoPlay(false);
+                            setSimMarketPage(
+                              (p) =>
+                                (p - 1 + demoMarkets.length) %
+                                demoMarkets.length,
+                            );
+                          }}
+                        >
+                          ◀️ Prev
+                        </button>
+                        <span className="tg-kb-btn">
+                          {simMarketPage + 1} / 3
+                        </span>
+                        <button
+                          type="button"
+                          className="tg-kb-btn"
+                          onClick={() => {
+                            setAutoPlay(false);
+                            setSimMarketPage(
+                              (p) => (p + 1) % demoMarkets.length,
+                            );
+                          }}
+                        >
+                          Next ▶️
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                  {simBetLog && (
+                    <div className="tg-msg tg-msg-in tg-anim-in-delay">
+                      <div className="tg-text">
+                        {simBetLog} ·{' '}
+                        <a
+                          href={programUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          View on Solscan
+                        </a>
+                        <div className="tg-fee-tag">
+                          Atomic split: $9.80 Vault · $0.10 Community · $0.10
+                          Protocol
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {/* Scene 2: On-Chain /tip */}
+              {sceneIdx === 2 && (
+                <>
+                  <div className="tg-msg tg-msg-out">
+                    <span>/tip @alex 25</span>
+                    <span className="tg-time">14:11</span>
+                  </div>
+                  <div className="tg-msg tg-msg-in tg-anim-in">
+                    <div className="tg-bot-name">Social Prediction Bot</div>
+                    <div className="tg-text">
+                      💸 @0xElephant tipped <strong>$25 USDC</strong> to{' '}
+                      <strong>@alex</strong> ·{' '}
+                      <a
+                        href={programUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        View on Solscan
+                      </a>
+                    </div>
+                  </div>
+                  <div className="tg-msg tg-msg-in tg-anim-in-delay">
+                    <div className="tg-bot-name">Social Prediction Bot</div>
+                    <div className="tg-text">
+                      ⏳ <strong>RESOLUTION PROPOSED</strong> ·{' '}
+                      <code>#C82A14</code>
+                      <br />
+                      📌 Proposed Outcome: <strong>YES</strong>
+                      <br />
+                      🛡️ Dispute Bond: <strong>$25 USDC</strong> (refunded if
+                      overturned)
+                    </div>
+                    <div className="tg-kb">
+                      <div className="tg-kb-row">
+                        <span className="tg-kb-btn">⚠️ Dispute Outcome</span>
+                        <span className="tg-kb-btn">✅ Finalize</span>
+                      </div>
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {/* Scene 3: Cross-Community Battle Payout */}
+              {sceneIdx === 3 && (
+                <>
+                  <div className="tg-msg tg-msg-in tg-anim-in">
+                    <div className="tg-bot-name">Social Prediction Bot</div>
+                    <div className="tg-text">
+                      🏆 <strong>COMMUNITY BATTLE COMPLETED</strong>
+                      <br />
+                      <strong>Daily PGL Major Showdown</strong>
+                      <br />
+                      <br />
+                      🥇 Winner: <strong>Solana Alpha Traders</strong>
+                      <br />
+                      💰 Prize Pool: <strong>$100 USDC</strong> distributed to{' '}
+                      <strong>3</strong> member(s) (
+                      <em>weighted by winning shares</em>)
+                      <br />
+                      <br />
+                      💸 <strong>Winner Payouts:</strong>
+                      <br />• <strong>@0xElephant</strong> won{' '}
+                      <strong>$62.50 USDC</strong> (62.5% of $100)
+                      <br />• <strong>@alex</strong> won{' '}
+                      <strong>$25.00 USDC</strong> (25.0% of $100)
+                      <br />• <strong>@maya</strong> won{' '}
+                      <strong>$12.50 USDC</strong> (12.5% of $100)
+                      <br />
+                      <br />
+                      🔗{' '}
+                      <a
+                        href={programUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        View Payout Tx on Solscan
+                      </a>{' '}
+                      ·{' '}
+                      <a
+                        href={DEPLOY_TX_SOLSCAN}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        View Settlement on Solscan
+                      </a>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="tg-footer-hint">
+              <Send size={12} />
+              <span>
+                {SCENES[sceneIdx].shortDesc} — try clicking the Quick Bet or
+                Prev/Next buttons!
+              </span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* How It Works */}
+      <section className="landing-section" id="how-it-works">
+        <div className="landing-section-head">
+          <div className="section-label" style={{ padding: 0 }}>
+            End-to-End Flow
+          </div>
+          <h2>From chat group to on-chain prediction arena in 60 seconds</h2>
+        </div>
+
+        <div className="landing-steps-grid">
+          <div className="card">
+            <div className="step-num">01</div>
+            <div className="question">Activate Any Telegram or Discord</div>
+            <p className="landing-card-p">
+              Sign in with 1-click Telegram login, generate a 6-character code,
+              and run <code>/activate &lt;CODE&gt;</code> in your group or
+              server.
+            </p>
+          </div>
+          <div className="card">
+            <div className="step-num">02</div>
+            <div className="question">Curate Live or Custom Markets</div>
+            <p className="landing-card-p">
+              Pin live Jupiter H2H esports, sports, and crypto markets or launch
+              custom community markets with images and vote quorums.
+            </p>
+          </div>
+          <div className="card">
+            <div className="step-num">03</div>
+            <div className="question">Gasless 1-Tap Betting &amp; Tipping</div>
+            <p className="landing-card-p">
+              Members browse paginated <code>/markets</code> without disrupting
+              each other, bet in 1 tap, and tip friends with{' '}
+              <code>/tip @user</code> — all on Solana.
+            </p>
+          </div>
+          <div className="card">
+            <div className="step-num">04</div>
+            <div className="question">Dispute Governance &amp; Battles</div>
+            <p className="landing-card-p">
+              Disputed outcomes lock payouts and escalate to the{' '}
+              <strong>Protocol Arbiter Council</strong>. Communities compete in
+              Cross-Community Battles for weighted SPL USDC prizes.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* Atomic Fee Split & Economics */}
+      <section className="landing-section" id="economics">
+        <div className="landing-section-head">
+          <div className="section-label" style={{ padding: 0 }}>
+            Aligned Incentives
+          </div>
+          <h2>Atomic on-chain 1% + 1% revenue split on every trade</h2>
+        </div>
+
+        <div className="landing-econ-grid">
+          <div className="card">
+            <div className="badge-row">
+              <span className="badge badge-yes">
+                <Coins size={11} /> 98% TO MARKET VAULT
+              </span>
+            </div>
+            <div className="question">Market Liquidity &amp; Payouts</div>
+            <p className="landing-card-p">
+              98% of every trade enters the market&apos;s on-chain SPL USDC
+              Vault PDA to back winning shares and instant claims.
+            </p>
+          </div>
+          <div className="card">
+            <div className="badge-row">
+              <span className="badge badge-info">
+                <Users size={11} /> 1% TO COMMUNITY OWNER
+              </span>
+            </div>
+            <div className="question">Community Owner Treasury</div>
+            <p className="landing-card-p">
+              Group &amp; server owners set their Solana wallet in Settings and
+              earn <strong>1% SPL USDC</strong> automatically on every bet
+              placed in their community.
+            </p>
+          </div>
+          <div className="card">
+            <div className="badge-row">
+              <span className="badge badge-warn">
+                <Zap size={11} /> 1% TO PROTOCOL TREASURY
+              </span>
+            </div>
+            <div className="question">Gasless UX Sustainability</div>
+            <p className="landing-card-p">
+              1% funds the platform authority wallet that sponsors SOL gas and
+              PDA rent so users never need SOL to bet, tip, or claim.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* Live On-Chain Verification Strip */}
+      <section className="landing-section" id="onchain">
+        <div className="card landing-onchain-card">
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 16,
+            }}
+          >
+            <div>
+              <div className="badge-row" style={{ marginBottom: 8 }}>
+                <span className="badge badge-yes">
+                  <Shield size={11} /> VERIFIED ON SOLANA DEVNET
+                </span>
+                <span className="badge">
+                  <Gavel size={11} /> ANTI-SELF-RULING ARBITER
+                </span>
+                <span className="badge">
+                  <Swords size={11} /> ON-CHAIN BATTLE ESCROWS
+                </span>
+              </div>
+              <h3 style={{ margin: '0 0 6px', fontSize: 18 }}>
+                Every action settles on Solana — verify it live on Solscan
+              </h3>
+              <p className="landing-card-p" style={{ margin: 0 }}>
+                Deployed on Devnet so hackathon judges can claim free Test USDC
+                via <code>/faucet</code> and inspect every PDA and SPL transfer.
+                Mainnet-ready by swapping RPC + Circle USDC mint.
+              </p>
+            </div>
+            <button
+              className="btn btn-primary"
+              style={{ padding: '11px 18px' }}
+              onClick={onOpenAuth}
+            >
+              Launch Owner Console <ArrowRight size={14} />
+            </button>
+          </div>
+
+          <div className="landing-onchain-links">
+            <a
+              href={programUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="onchain-pill"
+            >
+              <span>Anchor Program</span>
+              <code className="mono">
+                {PROGRAM_ID.slice(0, 6)}…{PROGRAM_ID.slice(-6)}
+              </code>
+              <ExternalLink size={12} />
+            </a>
+            <a
+              href={mintUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="onchain-pill"
+            >
+              <span>Devnet Test-USDC Mint</span>
+              <code className="mono">
+                {USDC_MINT.slice(0, 6)}…{USDC_MINT.slice(-6)}
+              </code>
+              <ExternalLink size={12} />
+            </a>
+            <a
+              href={DEPLOY_TX_SOLSCAN}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="onchain-pill"
+            >
+              <span>Deploy Transaction</span>
+              <code className="mono">3B3U5L…uYbQq</code>
+              <ExternalLink size={12} />
+            </a>
+          </div>
+        </div>
+      </section>
+
+      <footer className="landing-footer">
+        <div className="landing-footer-inner">
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Layers size={13} /> Social Prediction Protocol · Built on Solana
+          </span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 12 }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <CheckCircle2 size={12} color="var(--yes)" /> Gasless UX
+            </span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <Award size={12} color="var(--warn)" /> Cross-Community Battles
+            </span>
+          </span>
+        </div>
+      </footer>
+    </div>
+  );
+}
