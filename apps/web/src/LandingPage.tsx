@@ -1,14 +1,17 @@
 import {
   ArrowRight,
   Award,
+  CheckCheck,
   CheckCircle2,
   ChevronDown,
   Coins,
   ExternalLink,
   Gavel,
+  Paperclip,
   Play,
   Send,
   Shield,
+  Smile,
   Swords,
   Users,
   Zap,
@@ -109,7 +112,7 @@ export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
   }, []);
   const [simYesPct, setSimYesPct] = useState(75);
   const [simBetLog, setSimBetLog] = useState<string | null>(
-    '✅ @0xElephant bought 13.3 MOUZ on #75600570 for $10',
+    '✅ @0xElephant bought 13.3 MOUZ on "Counter-Strike: MOUZ vs Nemiga (BO3)" for $10',
   );
   const [simMarketPage, setSimMarketPage] = useState(0);
 
@@ -164,7 +167,7 @@ export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
       side === 'yes' ? Math.min(92, prev + 2) : Math.max(8, prev - 2),
     );
     setSimBetLog(
-      `✅ @0xElephant bought ${shares} ${label} on #${activeMarket.shortId} for $10`,
+      `✅ @0xElephant bought ${shares} ${label} on "${activeMarket.question.replace(/^Who will win:\s*/i, '').slice(0, 42)}${activeMarket.question.length > 52 ? '…' : ''}" for $10`,
     );
   };
 
@@ -300,11 +303,14 @@ export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
 
           <div className="tg-phone">
             <div className="tg-header">
-              <div className="tg-avatar">SP</div>
+              <div className="tg-avatar">
+                <img src="/logo.png" alt="Solana Alpha Traders" />
+                <span className="tg-online-dot" />
+              </div>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div className="tg-chat-name">Solana Alpha Traders</div>
                 <div className="tg-chat-sub">
-                  1,248 members · @socialprediction_bot online
+                  1,248 members, 84 online · @socialprediction_bot
                 </div>
               </div>
               <button
@@ -318,74 +324,102 @@ export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
             </div>
 
             <div className="tg-body" key={SCENES[sceneIdx].id}>
+              <div className="tg-date-pill">Today</div>
+
               {/* Scene 0: /start & Faucet */}
               {sceneIdx === 0 && (
                 <>
+                  <div className="tg-row">
+                    <div className="tg-msg-avatar tg-av-amber">K</div>
+                    <div className="tg-msg tg-msg-in tg-msg-chat">
+                      <div className="tg-sender tg-sender-amber">kaito.sol</div>
+                      <div className="tg-text">
+                        wait do I need SOL for gas to bet in here?
+                        <span className="tg-inline-time">14:01</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="tg-row">
+                    <div className="tg-msg-avatar tg-av-blue">A</div>
+                    <div className="tg-msg tg-msg-in tg-msg-chat">
+                      <div className="tg-sender tg-sender-blue">alex</div>
+                      <div className="tg-reply-quote">
+                        <span className="tg-reply-author">kaito.sol</span>
+                        <span>wait do I need SOL for gas to bet in here?</span>
+                      </div>
+                      <div className="tg-text">
+                        nah 0 SOL needed, gas is sponsored. just hit{' '}
+                        <code>/start</code> &amp; claim the faucet
+                        <span className="tg-inline-time">14:01</span>
+                      </div>
+                    </div>
+                  </div>
                   <div className="tg-msg tg-msg-out">
                     <span>/start</span>
-                    <span className="tg-time">14:02</span>
+                    <span className="tg-time">
+                      14:02 <CheckCheck size={12} className="tg-ticks" />
+                    </span>
                   </div>
-                  <div className="tg-msg tg-msg-in tg-anim-in">
-                    <div className="tg-bot-name">Social Prediction Bot</div>
-                    <div className="tg-text">
-                      <strong>🪐 Welcome to Social Prediction Protocol</strong>
-                      <br />
-                      <em>
-                        Your gasless Solana prediction market wallet for
-                        Telegram communities.
-                      </em>
-                      <br />
-                      <br />
-                      💵 Balance: <strong>$1,000 USDC</strong>
-                      <br />
-                      🔑 Wallet: <code>7xKX...9pQz</code> ·{' '}
-                      <a
-                        href={programUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        Solscan
-                      </a>
-                      <br />
-                      <br />
-                      1️⃣ Claim free Test USDC below
-                      <br />
-                      2️⃣ Add bot to your group &amp; run <code>/markets</code>
-                      <br />
-                      3️⃣ Bet in 1 tap &amp; win Cross-Community Battles!
+                  <div className="tg-row tg-anim-in">
+                    <div className="tg-msg-avatar tg-av-bot">
+                      <img src="/logo.png" alt="Social Prediction Bot" />
                     </div>
-                    <div className="tg-kb">
-                      <div className="tg-kb-row">
-                        <span className="tg-kb-btn tg-kb-btn-hl">
-                          💧 Claim 1,000 Test USDC
-                        </span>
-                        <span className="tg-kb-btn">💳 Deposit USDC</span>
+                    <div className="tg-bot-stack">
+                      <div className="tg-msg tg-msg-in">
+                        <div className="tg-bot-name">
+                          Social Prediction Bot{' '}
+                          <span className="tg-bot-tag">BOT</span>
+                        </div>
+                        <div className="tg-text">
+                          <strong>🪐 Welcome to Social Prediction Protocol</strong>
+                          <br />
+                          💵 Balance: <strong>$1,000 USDC</strong> · 🔑{' '}
+                          <code>7xKX...9pQz</code> ·{' '}
+                          <a
+                            href={programUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            Solscan
+                          </a>
+                          <br />
+                          <span style={{ color: '#9fb2c5' }}>
+                            1️⃣ Claim Test USDC · 2️⃣ Run <code>/markets</code> ·
+                            3️⃣ Bet in 1 tap!
+                          </span>
+                          <span className="tg-inline-time">14:02</span>
+                        </div>
                       </div>
-                      <div className="tg-kb-row">
-                        <span className="tg-kb-btn">
-                          ➕ Add Bot to Your Group
-                        </span>
-                      </div>
-                      <div className="tg-kb-row">
-                        <span className="tg-kb-btn">⚙️ Quick Bet ($10)</span>
-                        <span className="tg-kb-btn">🔐 Export Key</span>
+                      <div className="tg-kb">
+                        <div className="tg-kb-row">
+                          <span className="tg-kb-btn tg-kb-btn-hl">
+                            💧 Claim 1,000 Test USDC
+                          </span>
+                          <span className="tg-kb-btn">💳 Deposit USDC</span>
+                        </div>
+                        <div className="tg-kb-row">
+                          <span className="tg-kb-btn">⚙️ Quick Bet ($10)</span>
+                          <span className="tg-kb-btn">🔐 Export Key</span>
+                        </div>
                       </div>
                     </div>
                   </div>
-                  <div className="tg-msg tg-msg-in tg-anim-in-delay">
-                    <div className="tg-text">
-                      ✅ Minted <strong>$1,000 Test USDC</strong>!
-                      <br />
-                      💵 New balance: <strong>$1,000 USDC</strong>
-                      <br />
-                      🔗{' '}
-                      <a
-                        href={mintUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        View on Solscan
-                      </a>
+                  <div className="tg-row tg-anim-in-delay">
+                    <div className="tg-msg-avatar tg-av-bot">
+                      <img src="/logo.png" alt="Social Prediction Bot" />
+                    </div>
+                    <div className="tg-msg tg-msg-in tg-msg-chat">
+                      <div className="tg-text">
+                        ✅ Minted <strong>$1,000 Test USDC</strong>! ·{' '}
+                        <a
+                          href={mintUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          View on Solscan
+                        </a>
+                        <span className="tg-inline-time">14:02</span>
+                      </div>
                     </div>
                   </div>
                 </>
@@ -394,98 +428,205 @@ export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
               {/* Scene 1: Interactive /markets & 1-Tap Bet */}
               {sceneIdx === 1 && (
                 <>
-                  <div className="tg-msg tg-msg-out">
-                    <span>/markets</span>
-                    <span className="tg-time">14:05</span>
-                  </div>
-                  <div className="tg-msg tg-msg-in tg-anim-in">
-                    <div className="tg-bot-name">Social Prediction Bot</div>
-                    <div className="tg-text">
-                      ⭐ 🪐 <strong>Live Market · {activeMarket.category}</strong> ·{' '}
-                      <code>#{activeMarket.shortId}</code>
-                      <br />
-                      <br />
-                      <strong>{activeMarket.question}</strong>
-                      <br />
-                      <br />
-                      <div className="tg-sim-bar">
-                        <div
-                          className="tg-sim-bar-yes"
-                          style={{ width: `${simYesPct}%` }}
-                        />
-                      </div>
-                      <div className="tg-sim-odds">
-                        <span className="yes-text">
-                          🔵 {activeMarket.yesLabel} {simYesPct}% ($
-                          {(simYesPct / 100).toFixed(2)})
-                        </span>
-                        <span className="no-text">
-                          🔴 {activeMarket.noLabel} {simNoPct}% ($
-                          {(simNoPct / 100).toFixed(2)})
-                        </span>
-                      </div>
-                      <div style={{ marginTop: 6, fontSize: 11.5 }}>
-                        💰 Volume: <strong>{activeMarket.volume}</strong> · 📅{' '}
-                        {activeMarket.resolves}
-                        <br />
-                        📄 Market <strong>{simMarketPage + 1} / 3</strong> ·
-                        @0xElephant&apos;s view
+                  <div className="tg-row">
+                    <div className="tg-msg-avatar tg-av-blue">A</div>
+                    <div className="tg-msg tg-msg-in tg-msg-chat">
+                      <div className="tg-sender tg-sender-blue">alex</div>
+                      <div className="tg-text">
+                        MOUZ looked untouchable on Mirage yesterday, no way
+                        Nemiga takes this BO3 🔥
+                        <span className="tg-inline-time">14:04</span>
                       </div>
                     </div>
-                    <div className="tg-kb">
-                      <div className="tg-kb-row">
-                        <button
-                          type="button"
-                          className="tg-kb-btn tg-kb-btn-hl"
-                          onClick={() => handleSimBet('yes')}
-                        >
-                          {activeMarket.yesLabel} · Quick Bet
-                        </button>
-                        <button
-                          type="button"
-                          className="tg-kb-btn"
-                          onClick={() => handleSimBet('no')}
-                        >
-                          {activeMarket.noLabel} · Quick Bet
-                        </button>
+                  </div>
+                  <div className="tg-row">
+                    <div className="tg-msg-avatar tg-av-pink">M</div>
+                    <div className="tg-msg tg-msg-in tg-msg-chat">
+                      <div className="tg-sender tg-sender-pink">maya</div>
+                      <div className="tg-reply-quote">
+                        <span className="tg-reply-author">alex</span>
+                        <span>MOUZ looked untouchable on Mirage yesterday...</span>
                       </div>
-                      <div className="tg-kb-row">
-                        <button
-                          type="button"
-                          className="tg-kb-btn"
-                          onClick={() => {
-                            setAutoPlay(false);
-                            setSimMarketPage(
-                              (p) =>
-                                (p - 1 + demoMarkets.length) %
-                                demoMarkets.length,
-                            );
-                          }}
-                        >
-                          ◀️ Prev
-                        </button>
-                        <span className="tg-kb-btn">
-                          {simMarketPage + 1} / 3
-                        </span>
-                        <button
-                          type="button"
-                          className="tg-kb-btn"
-                          onClick={() => {
-                            setAutoPlay(false);
-                            setSimMarketPage(
-                              (p) => (p + 1) % demoMarkets.length,
-                            );
-                          }}
-                        >
-                          Next ▶️
-                        </button>
+                      <div className="tg-text">
+                        idk Nemiga&apos;s Inferno is nasty, put your USDC where
+                        your mouth is 😂
+                        <span className="tg-inline-time">14:04</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="tg-msg tg-msg-out">
+                    <span>/markets</span>
+                    <span className="tg-time">
+                      14:05 <CheckCheck size={12} className="tg-ticks" />
+                    </span>
+                  </div>
+                  <div className="tg-row tg-anim-in">
+                    <div className="tg-msg-avatar tg-av-bot">
+                      <img src="/logo.png" alt="Social Prediction Bot" />
+                    </div>
+                    <div className="tg-bot-stack">
+                      <div className="tg-msg tg-msg-in">
+                        <div className="tg-bot-name">
+                          Social Prediction Bot{' '}
+                          <span className="tg-bot-tag">BOT</span>
+                        </div>
+                        <div className="tg-text">
+                          ⭐ 🪐 <strong>Live Market · {activeMarket.category}</strong>{' '}
+                          · <code>#{activeMarket.shortId}</code>
+                          <br />
+                          <strong>{activeMarket.question}</strong>
+                          <div className="tg-sim-bar" style={{ marginTop: 7 }}>
+                            <div
+                              className="tg-sim-bar-yes"
+                              style={{ width: `${simYesPct}%` }}
+                            />
+                          </div>
+                          <div className="tg-sim-odds">
+                            <span className="yes-text">
+                              🔵 {activeMarket.yesLabel} {simYesPct}% ($
+                              {(simYesPct / 100).toFixed(2)})
+                            </span>
+                            <span className="no-text">
+                              🔴 {activeMarket.noLabel} {simNoPct}% ($
+                              {(simNoPct / 100).toFixed(2)})
+                            </span>
+                          </div>
+                          <div style={{ marginTop: 5, fontSize: 11, color: '#9fb2c5' }}>
+                            💰 Vol: <strong style={{ color: '#eef2f6' }}>{activeMarket.volume}</strong>{' '}
+                            · 📅 {activeMarket.resolves}
+                            <span className="tg-inline-time">14:05</span>
+                          </div>
+                        </div>
+                      </div>
+                      <div className="tg-kb">
+                        <div className="tg-kb-row">
+                          <button
+                            type="button"
+                            className="tg-kb-btn tg-kb-btn-hl"
+                            onClick={() => handleSimBet('yes')}
+                          >
+                            {activeMarket.yesLabel} · Quick Bet
+                          </button>
+                          <button
+                            type="button"
+                            className="tg-kb-btn"
+                            onClick={() => handleSimBet('no')}
+                          >
+                            {activeMarket.noLabel} · Quick Bet
+                          </button>
+                        </div>
+                        <div className="tg-kb-row">
+                          <button
+                            type="button"
+                            className="tg-kb-btn"
+                            onClick={() => {
+                              setAutoPlay(false);
+                              setSimMarketPage(
+                                (p) =>
+                                  (p - 1 + demoMarkets.length) %
+                                  demoMarkets.length,
+                              );
+                            }}
+                          >
+                            ◀️ Prev
+                          </button>
+                          <span className="tg-kb-btn">
+                            {simMarketPage + 1} / 3
+                          </span>
+                          <button
+                            type="button"
+                            className="tg-kb-btn"
+                            onClick={() => {
+                              setAutoPlay(false);
+                              setSimMarketPage(
+                                (p) => (p + 1) % demoMarkets.length,
+                              );
+                            }}
+                          >
+                            Next ▶️
+                          </button>
+                        </div>
                       </div>
                     </div>
                   </div>
                   {simBetLog && (
-                    <div className="tg-msg tg-msg-in tg-anim-in-delay">
+                    <div className="tg-row tg-anim-in-delay">
+                      <div className="tg-msg-avatar tg-av-bot">
+                        <img src="/logo.png" alt="Social Prediction Bot" />
+                      </div>
+                      <div className="tg-msg tg-msg-in tg-msg-chat">
+                        <div className="tg-text">
+                          {simBetLog} ·{' '}
+                          <a
+                            href={programUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            Solscan
+                          </a>
+                          <div className="tg-fee-tag">
+                            Atomic split: $9.80 Vault · $0.10 Community · $0.10
+                            Protocol
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                  <div className="tg-row tg-anim-in-delay">
+                    <div className="tg-msg-avatar tg-av-blue">A</div>
+                    <div className="tg-msg tg-msg-in tg-msg-chat">
+                      <div className="tg-sender tg-sender-blue">alex</div>
                       <div className="tg-text">
-                        {simBetLog} ·{' '}
+                        lfgg just tailed you on {activeMarket.yesLabel} 👀
+                        <span className="tg-inline-time">14:05</span>
+                      </div>
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {/* Scene 2: On-Chain /tip */}
+              {sceneIdx === 2 && (
+                <>
+                  <div className="tg-row">
+                    <div className="tg-msg-avatar tg-av-blue">A</div>
+                    <div className="tg-msg tg-msg-in tg-msg-chat">
+                      <div className="tg-sender tg-sender-blue">alex</div>
+                      <div className="tg-text">
+                        called that SOL breakout 2 hours ago, you&apos;re
+                        welcome everyone 📈
+                        <span className="tg-inline-time">14:10</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="tg-row">
+                    <div className="tg-msg-avatar tg-av-pink">M</div>
+                    <div className="tg-msg tg-msg-in tg-msg-chat">
+                      <div className="tg-sender tg-sender-pink">maya</div>
+                      <div className="tg-text">
+                        goat call tbh, paid for my dinner 🙌
+                        <span className="tg-inline-time">14:10</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="tg-msg tg-msg-out">
+                    <span>/tip @alex 25</span>
+                    <span className="tg-time">
+                      14:11 <CheckCheck size={12} className="tg-ticks" />
+                    </span>
+                  </div>
+                  <div className="tg-row tg-anim-in">
+                    <div className="tg-msg-avatar tg-av-bot">
+                      <img src="/logo.png" alt="Social Prediction Bot" />
+                    </div>
+                    <div className="tg-msg tg-msg-in tg-msg-chat">
+                      <div className="tg-bot-name">
+                        Social Prediction Bot{' '}
+                        <span className="tg-bot-tag">BOT</span>
+                      </div>
+                      <div className="tg-text">
+                        💸 @0xElephant tipped <strong>$25 USDC</strong> to{' '}
+                        <strong>@alex</strong> ·{' '}
                         <a
                           href={programUrl}
                           target="_blank"
@@ -493,52 +634,34 @@ export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
                         >
                           View on Solscan
                         </a>
-                        <div className="tg-fee-tag">
-                          Atomic split: $9.80 Vault · $0.10 Community · $0.10
-                          Protocol
-                        </div>
+                        <span className="tg-inline-time">14:11</span>
                       </div>
                     </div>
-                  )}
-                </>
-              )}
-
-              {/* Scene 2: On-Chain /tip */}
-              {sceneIdx === 2 && (
-                <>
-                  <div className="tg-msg tg-msg-out">
-                    <span>/tip @alex 25</span>
-                    <span className="tg-time">14:11</span>
                   </div>
-                  <div className="tg-msg tg-msg-in tg-anim-in">
-                    <div className="tg-bot-name">Social Prediction Bot</div>
-                    <div className="tg-text">
-                      💸 @0xElephant tipped <strong>$25 USDC</strong> to{' '}
-                      <strong>@alex</strong> ·{' '}
-                      <a
-                        href={programUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        View on Solscan
-                      </a>
+                  <div className="tg-row tg-anim-in-delay">
+                    <div className="tg-msg-avatar tg-av-bot">
+                      <img src="/logo.png" alt="Social Prediction Bot" />
                     </div>
-                  </div>
-                  <div className="tg-msg tg-msg-in tg-anim-in-delay">
-                    <div className="tg-bot-name">Social Prediction Bot</div>
-                    <div className="tg-text">
-                      ⏳ <strong>RESOLUTION PROPOSED</strong> ·{' '}
-                      <code>#C82A14</code>
-                      <br />
-                      📌 Proposed Outcome: <strong>YES</strong>
-                      <br />
-                      🛡️ Dispute Bond: <strong>$25 USDC</strong> (refunded if
-                      overturned)
-                    </div>
-                    <div className="tg-kb">
-                      <div className="tg-kb-row">
-                        <span className="tg-kb-btn">⚠️ Dispute Outcome</span>
-                        <span className="tg-kb-btn">✅ Finalize</span>
+                    <div className="tg-bot-stack">
+                      <div className="tg-msg tg-msg-in">
+                        <div className="tg-bot-name">
+                          Social Prediction Bot{' '}
+                          <span className="tg-bot-tag">BOT</span>
+                        </div>
+                        <div className="tg-text">
+                          ⏳ <strong>RESOLUTION PROPOSED</strong> ·{' '}
+                          <code>#C82A14</code>
+                          <br />
+                          📌 Proposed Outcome: <strong>YES</strong> · 🛡️
+                          Dispute Bond: <strong>$25 USDC</strong>
+                          <span className="tg-inline-time">14:12</span>
+                        </div>
+                      </div>
+                      <div className="tg-kb">
+                        <div className="tg-kb-row">
+                          <span className="tg-kb-btn">⚠️ Dispute Outcome</span>
+                          <span className="tg-kb-btn">✅ Finalize</span>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -548,57 +671,102 @@ export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
               {/* Scene 3: Cross-Community Battle Payout */}
               {sceneIdx === 3 && (
                 <>
-                  <div className="tg-msg tg-msg-in tg-anim-in">
-                    <div className="tg-bot-name">Social Prediction Bot</div>
-                    <div className="tg-text">
-                      🏆 <strong>COMMUNITY BATTLE COMPLETED</strong>
-                      <br />
-                      <strong>Daily PGL Major Showdown</strong>
-                      <br />
-                      <br />
-                      🥇 Winner: <strong>Solana Alpha Traders</strong>
-                      <br />
-                      💰 Prize Pool: <strong>$100 USDC</strong> distributed to{' '}
-                      <strong>3</strong> member(s) (
-                      <em>weighted by winning shares</em>)
-                      <br />
-                      <br />
-                      💸 <strong>Winner Payouts:</strong>
-                      <br />• <strong>@0xElephant</strong> won{' '}
-                      <strong>$62.50 USDC</strong> (62.5% of $100)
-                      <br />• <strong>@alex</strong> won{' '}
-                      <strong>$25.00 USDC</strong> (25.0% of $100)
-                      <br />• <strong>@maya</strong> won{' '}
-                      <strong>$12.50 USDC</strong> (12.5% of $100)
-                      <br />
-                      <br />
-                      🔗{' '}
-                      <a
-                        href={programUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        View Payout Tx on Solscan
-                      </a>{' '}
-                      ·{' '}
-                      <a
-                        href={programUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        View Settlement on Solscan
-                      </a>
+                  <div className="tg-row">
+                    <div className="tg-msg-avatar tg-av-pink">M</div>
+                    <div className="tg-msg tg-msg-in tg-msg-chat">
+                      <div className="tg-sender tg-sender-pink">maya</div>
+                      <div className="tg-text">
+                        did we just beat Degen Sharks in the PGL battle?? 👀
+                        <span className="tg-inline-time">18:01</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="tg-row">
+                    <div className="tg-msg-avatar tg-av-blue">A</div>
+                    <div className="tg-msg tg-msg-in tg-msg-chat">
+                      <div className="tg-sender tg-sender-blue">alex</div>
+                      <div className="tg-text">
+                        check the bot, prize pool just settled on-chain!!
+                        <span className="tg-inline-time">18:01</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="tg-row tg-anim-in">
+                    <div className="tg-msg-avatar tg-av-bot">
+                      <img src="/logo.png" alt="Social Prediction Bot" />
+                    </div>
+                    <div className="tg-msg tg-msg-in">
+                      <div className="tg-bot-name">
+                        Social Prediction Bot{' '}
+                        <span className="tg-bot-tag">BOT</span>
+                      </div>
+                      <div className="tg-text">
+                        🏆 <strong>COMMUNITY BATTLE COMPLETED</strong>
+                        <br />
+                        <strong>Daily PGL Major Showdown</strong>
+                        <br />
+                        🥇 Winner: <strong>Solana Alpha Traders</strong> · 💰{' '}
+                        <strong>$100 USDC</strong>
+                        <br />
+                        <br />
+                        💸 <strong>Winner Payouts (weighted by shares):</strong>
+                        <br />• <strong>@0xElephant</strong> won{' '}
+                        <strong>$62.50 USDC</strong> (62.5%)
+                        <br />• <strong>@alex</strong> won{' '}
+                        <strong>$25.00 USDC</strong> (25.0%)
+                        <br />• <strong>@maya</strong> won{' '}
+                        <strong>$12.50 USDC</strong> (12.5%)
+                        <br />
+                        <br />
+                        🔗{' '}
+                        <a
+                          href={programUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          Payout Tx
+                        </a>{' '}
+                        ·{' '}
+                        <a
+                          href={programUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          Settlement on Solscan
+                        </a>
+                        <span className="tg-inline-time">18:01</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="tg-row tg-anim-in-delay">
+                    <div className="tg-msg-avatar tg-av-amber">K</div>
+                    <div className="tg-msg tg-msg-in tg-msg-chat">
+                      <div className="tg-sender tg-sender-amber">kaito.sol</div>
+                      <div className="tg-text">
+                        instant USDC straight to wallet, no claiming needed 🔥
+                        <span className="tg-inline-time">18:02</span>
+                      </div>
                     </div>
                   </div>
                 </>
               )}
             </div>
 
+            <div className="tg-composer">
+              <span className="tg-composer-menu">/</span>
+              <Paperclip size={15} className="tg-composer-icon" />
+              <span className="tg-composer-placeholder">
+                Message Solana Alpha Traders...
+              </span>
+              <Smile size={15} className="tg-composer-icon" />
+              <Send size={15} className="tg-composer-send" />
+            </div>
+
             <div className="tg-footer-hint">
-              <Send size={12} />
+              <Send size={11} />
               <span>
-                {SCENES[sceneIdx].shortDesc} — try clicking the Quick Bet or
-                Prev/Next buttons!
+                {SCENES[sceneIdx].shortDesc} — click Quick Bet or Prev/Next
+                above!
               </span>
             </div>
           </div>
