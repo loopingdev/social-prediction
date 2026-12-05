@@ -195,14 +195,6 @@ export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
           </nav>
 
           <div className="controls">
-            <a
-              href="https://t.me/socialprediction_bot"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn btn-telegram"
-            >
-              <Send size={13} /> Try the Bot
-            </a>
             <button className="btn btn-primary" onClick={onOpenAuth}>
               Launch App <ArrowRight size={13} />
             </button>
