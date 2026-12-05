@@ -73,12 +73,12 @@ const FAQ_ITEMS: { q: string; a: string }[] = [
     a: 'No. On your first interaction in Telegram, the protocol creates an AES-256-GCM encrypted Solana wallet automatically and sponsors SOL gas & PDA rent via the platform authority. You can claim free Devnet Test-USDC with /faucet and export your private key to Phantom or Solflare anytime via /export (auto-destructs in 30s).',
   },
   {
-    q: 'How do communities earn revenue from their group chats?',
-    a: 'Every trade executes an atomic on-chain SPL USDC split in a single Solana transaction: 98% goes to the Market Vault PDA (backing winning shares), 1% streams directly to the Community Owner’s configured Solana treasury wallet, and 1% goes to the Platform Treasury to subsidize gasless transactions.',
+    q: 'How do communities and voters earn revenue from their group chats?',
+    a: 'Every trade executes an atomic on-chain SPL USDC split: 98% goes to the Market Vault PDA (backing winning shares) and 1% goes to the Platform Treasury to subsidize gasless transactions. The remaining 1% splits 0.5% to the Community Owner’s Solana treasury and 0.5% into the Resolution Voter Reward Pool — distributed equally to members who stake a $25 USDC credibility bond and vote on the correct market result.',
   },
   {
-    q: 'What stops a community owner from rigging a custom market outcome?',
-    a: 'Every community market uses Optimistic Resolution + Dispute Bonds. When an owner proposes YES or NO, the bot announces it in the group with a challenge window and a 1-tap Dispute Outcome button. Any position holder can post a USDC dispute bond to freeze payouts — locking out the community owner so only the independent Protocol Arbiter Council can issue a binding YES, NO, or Cancel & Refund ruling.',
+    q: 'What stops a community owner or voters from rigging a custom market outcome?',
+    a: 'Every community market uses Bonded Member Voting + Optimistic Disputes. After an outcome is proposed, members must stake a $25 USDC bond (held by the platform) to vote YES/NO until quorum is met — earning the 0.5% fee pool if right, or getting slashed 50% to the Protocol Treasury if wrong. Even after member votes pass, any position holder can still post a USDC dispute bond to freeze payouts and escalate to the independent Protocol Arbiter Council.',
   },
   {
     q: 'How do Cross-Community Battles and prize payouts work?',
@@ -902,14 +902,15 @@ export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
           <div className="card">
             <div className="badge-row">
               <span className="badge badge-info">
-                <Users size={11} /> 1% TO COMMUNITY OWNER
+                <Users size={11} /> 0.5% OWNER + 0.5% VOTERS
               </span>
             </div>
-            <div className="question">Community Owner Treasury</div>
+            <div className="question">Community &amp; Bonded Voters</div>
             <p className="landing-card-p">
-              Group &amp; server owners set their Solana wallet in Settings and
-              earn <strong>1% SPL USDC</strong> automatically on every bet
-              placed in their community.
+              Community owners earn <strong>0.5% SPL USDC</strong> automatically,
+              while members who stake a <strong>$25 USDC bond</strong> to verify
+              results share the other <strong>0.5% fee pool</strong> (wrong
+              voters are slashed 50% to Protocol Treasury).
             </p>
           </div>
           <div className="card">

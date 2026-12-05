@@ -27,6 +27,9 @@ export type BattleStatus = 'upcoming' | 'active' | 'completed';
 export const DEFAULT_PROPOSAL_QUORUM = 10;
 export const DEFAULT_CHALLENGE_WINDOW_HOURS = 6;
 export const DEFAULT_DISPUTE_BOND_USDC = 25;
+export const DEFAULT_RESOLUTION_QUORUM = 3;
+export const DEFAULT_VOTER_BOND_USDC = 25;
+export const VOTER_SLASH_RATIO = 0.5;
 
 /**
  * Standardized actor context sent by every social adapter.
@@ -72,6 +75,11 @@ export interface MarketSummary {
   proposedOutcome?: MarketSide | null;
   challengeEndsAt?: string | null;
   disputeReason?: string | null;
+  resolutionYesVotes?: number;
+  resolutionNoVotes?: number;
+  resolutionRequiredVotes?: number;
+  voterBondUsdc?: number;
+  voterRewardPoolUsdc?: number;
   closesAt: string;
   source: MarketSource;
   imageUrl?: string | null;
@@ -181,6 +189,8 @@ export interface CommunityView {
   proposalMinVotes?: number;
   challengeWindowHours?: number;
   disputeBondUsdc?: number;
+  resolutionMinVotes?: number;
+  voterBondUsdc?: number;
   treasuryPubkey?: string | null;
   earnedFeesUsdc?: number;
 }

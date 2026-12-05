@@ -16,6 +16,7 @@ import {
   ruleDisputeSchema,
   tipSchema,
   tradeSchema,
+  voteResolutionSchema,
   withdrawSchema,
 } from '@social-prediction/core';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
@@ -729,6 +730,8 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
           proposalMinVotes: z.number().int().min(1).max(1000),
           challengeWindowHours: z.number().min(0).max(168),
           disputeBondUsdc: z.number().min(0).max(10_000),
+          resolutionMinVotes: z.number().int().min(0).max(1000).optional(),
+          voterBondUsdc: z.number().min(0).max(10_000).optional(),
           treasuryPubkey: z
             .string()
             .trim()
@@ -858,6 +861,18 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
         actor: body.actor,
         marketIdOrShortId: req.params.id,
         outcome: body.outcome,
+      });
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/v1/markets/:id/vote-resolution',
+    async (req) => {
+      const body = voteResolutionSchema.parse(req.body);
+      return service.voteMarketResolution({
+        actor: body.actor,
+        marketIdOrShortId: req.params.id,
+        side: body.side,
       });
     },
   );

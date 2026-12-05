@@ -14,6 +14,9 @@ import {
   DEFAULT_INITIAL_LIQUIDITY,
   DEFAULT_PLATFORM_FEE_BPS,
   DEFAULT_PROPOSAL_QUORUM,
+  DEFAULT_RESOLUTION_QUORUM,
+  DEFAULT_VOTER_BOND_USDC,
+  VOTER_SLASH_RATIO,
   type DisputeRuling,
   type LeaderboardEntry,
   type MarketCategory,
@@ -82,6 +85,8 @@ interface MemCommunity {
   proposalMinVotes: number;
   challengeWindowHours: number;
   disputeBondUsdc: number;
+  resolutionMinVotes: number;
+  voterBondUsdc: number;
   roles: Map<string, CommunityRole>;
   curatedJupiterIds: Set<string>;
   announcedJupiterIds: Set<string>;
@@ -121,6 +126,11 @@ interface MemCommunityMarket {
   disputedByUserId: string | null;
   disputeReason: string | null;
   disputeBondUsdc: number;
+  voterRewardPoolUsdc: number;
+  resolutionVotes: Map<
+    string,
+    { side: MarketSide; bondUsdc: number; settled: boolean }
+  >;
   closesAt: string;
 }
 
@@ -309,6 +319,8 @@ export class MemoryProtocolService implements ProtocolService {
         proposalMinVotes: this.governance.proposalMinVotes,
         challengeWindowHours: this.governance.challengeWindowHours,
         disputeBondUsdc: this.governance.disputeBondUsdc,
+        resolutionMinVotes: DEFAULT_RESOLUTION_QUORUM,
+        voterBondUsdc: DEFAULT_VOTER_BOND_USDC,
         roles: new Map(),
         curatedJupiterIds: new Set(),
         announcedJupiterIds: new Set(),
@@ -352,6 +364,12 @@ export class MemoryProtocolService implements ProtocolService {
     for (const t of this.trades) {
       if (t.marketId === m.id) traders.add(t.userId);
     }
+    let resolutionYesVotes = 0;
+    let resolutionNoVotes = 0;
+    for (const v of m.resolutionVotes.values()) {
+      if (v.side === 'yes') resolutionYesVotes += 1;
+      else resolutionNoVotes += 1;
+    }
     return {
       id: m.id,
       shortId: m.shortId,
@@ -369,6 +387,12 @@ export class MemoryProtocolService implements ProtocolService {
       proposedOutcome: m.proposedOutcome,
       challengeEndsAt: m.challengeEndsAt,
       disputeReason: m.disputeReason,
+      resolutionYesVotes,
+      resolutionNoVotes,
+      resolutionRequiredVotes:
+        comm?.resolutionMinVotes ?? DEFAULT_RESOLUTION_QUORUM,
+      voterBondUsdc: comm?.voterBondUsdc ?? DEFAULT_VOTER_BOND_USDC,
+      voterRewardPoolUsdc: Math.round(m.voterRewardPoolUsdc * 10000) / 10000,
       closesAt: m.closesAt,
       source: 'community',
       imageUrl: m.imageUrl,
@@ -720,6 +744,8 @@ export class MemoryProtocolService implements ProtocolService {
       proposalMinVotes: c.proposalMinVotes,
       challengeWindowHours: c.challengeWindowHours,
       disputeBondUsdc: c.disputeBondUsdc,
+      resolutionMinVotes: c.resolutionMinVotes,
+      voterBondUsdc: c.voterBondUsdc,
     };
   }
 
@@ -874,6 +900,8 @@ export class MemoryProtocolService implements ProtocolService {
       disputedByUserId: null,
       disputeReason: null,
       disputeBondUsdc: 0,
+      voterRewardPoolUsdc: 0,
+      resolutionVotes: new Map(),
       closesAt: new Date(
         Date.now() + proposal.closesInHours * 60 * 60 * 1000,
       ).toISOString(),
@@ -1033,15 +1061,19 @@ export class MemoryProtocolService implements ProtocolService {
         );
       }
 
+      const fees = computeTradeFees(params.amountUsdc);
       const quote = quoteBuy(
         commMarket.yesPool,
         commMarket.noPool,
         params.side,
-        params.amountUsdc,
+        fees.netTradeUsdc,
       );
       commMarket.yesPool = quote.newYesPool;
       commMarket.noPool = quote.newNoPool;
       commMarket.totalVolume += params.amountUsdc;
+      commMarket.voterRewardPoolUsdc =
+        Math.round((commMarket.voterRewardPoolUsdc + fees.voterFeeUsdc) * 10000) /
+        10000;
 
       user.balanceUsdc =
         Math.round((user.balanceUsdc - params.amountUsdc) * 100) / 100;
@@ -1234,6 +1266,94 @@ export class MemoryProtocolService implements ProtocolService {
     return this.toCommunityMarketSummary(commMarket);
   }
 
+  private settleResolutionVotes(
+    commMarket: MemCommunityMarket,
+    finalOutcome: MarketSide | 'cancel',
+  ): void {
+    const entries = [...commMarket.resolutionVotes.entries()].filter(
+      ([, v]) => !v.settled,
+    );
+    if (entries.length === 0) return;
+
+    const correctCount =
+      finalOutcome === 'cancel'
+        ? 0
+        : entries.filter(([, v]) => v.side === finalOutcome).length;
+    const rewardPerCorrect =
+      correctCount > 0 && commMarket.voterRewardPoolUsdc > 0
+        ? Math.round((commMarket.voterRewardPoolUsdc / correctCount) * 10000) /
+          10000
+        : 0;
+
+    for (const [userId, vote] of entries) {
+      vote.settled = true;
+      const u = this.users.get(userId);
+      if (!u) continue;
+      let totalReturn = 0;
+      if (finalOutcome === 'cancel') {
+        totalReturn = vote.bondUsdc;
+      } else if (vote.side === finalOutcome) {
+        totalReturn =
+          Math.round((vote.bondUsdc + rewardPerCorrect) * 10000) / 10000;
+      } else {
+        const slashed =
+          Math.round(vote.bondUsdc * VOTER_SLASH_RATIO * 100) / 100;
+        totalReturn = Math.round((vote.bondUsdc - slashed) * 100) / 100;
+      }
+      u.balanceUsdc = Math.round((u.balanceUsdc + totalReturn) * 10000) / 10000;
+    }
+  }
+
+  async voteMarketResolution(params: {
+    actor: ActorContext;
+    marketIdOrShortId: string;
+    side: MarketSide;
+  }) {
+    const user = this.ensureUser(params.actor);
+    const commMarket = this.findCommunityMarket(params.marketIdOrShortId);
+    if (!commMarket) {
+      throw new ProtocolError(404, 'Community market not found');
+    }
+    if (commMarket.status !== 'proposed') {
+      throw new ProtocolError(
+        400,
+        `Market is "${commMarket.status}" — member result voting is only open during the proposed challenge stage`,
+      );
+    }
+    if (commMarket.resolutionVotes.has(user.id)) {
+      throw new ProtocolError(
+        400,
+        'You have already cast a bonded vote on this market result',
+      );
+    }
+
+    const comm = this.findCommunityById(commMarket.communityId);
+    const bond = comm?.voterBondUsdc ?? DEFAULT_VOTER_BOND_USDC;
+    if (bond > 0 && user.balanceUsdc < bond) {
+      throw new ProtocolError(
+        400,
+        `Voting requires a $${bond} USDC credibility bond held by the platform (your balance: $${user.balanceUsdc.toFixed(2)})`,
+      );
+    }
+    if (bond > 0) {
+      user.balanceUsdc = Math.round((user.balanceUsdc - bond) * 100) / 100;
+    }
+
+    commMarket.resolutionVotes.set(user.id, {
+      side: params.side,
+      bondUsdc: bond,
+      settled: false,
+    });
+
+    return {
+      market: this.toCommunityMarketSummary(commMarket),
+      side: params.side,
+      bondUsdc: bond,
+      newBalanceUsdc: user.balanceUsdc,
+      explorerUrl: null,
+    };
+  }
+
   async finalizeMarket(params: {
     actor: ActorContext;
     marketIdOrShortId: string;
@@ -1259,9 +1379,38 @@ export class MemoryProtocolService implements ProtocolService {
       );
     }
 
+    const comm = this.findCommunityById(commMarket.communityId);
+    const requiredVotes = comm?.resolutionMinVotes ?? DEFAULT_RESOLUTION_QUORUM;
+    if (requiredVotes > 0) {
+      let yesVotes = 0;
+      let noVotes = 0;
+      for (const v of commMarket.resolutionVotes.values()) {
+        if (v.side === 'yes') yesVotes += 1;
+        else noVotes += 1;
+      }
+      const totalVotes = yesVotes + noVotes;
+      if (totalVotes < requiredVotes) {
+        throw new ProtocolError(
+          400,
+          `Member result vote quorum not reached (${totalVotes}/${requiredVotes} bonded votes). Members must vote before finalizing.`,
+        );
+      }
+      const proposedVotes =
+        commMarket.proposedOutcome === 'yes' ? yesVotes : noVotes;
+      const oppositeVotes =
+        commMarket.proposedOutcome === 'yes' ? noVotes : yesVotes;
+      if (proposedVotes < oppositeVotes) {
+        throw new ProtocolError(
+          400,
+          `Member votes oppose proposed ${commMarket.proposedOutcome.toUpperCase()} (${yesVotes} YES vs ${noVotes} NO) — dispute the market to escalate to the Protocol Arbiter Council.`,
+        );
+      }
+    }
+
     commMarket.status = 'resolved';
     commMarket.outcome = commMarket.proposedOutcome;
     this.creditWinners(commMarket.id, commMarket.proposedOutcome);
+    this.settleResolutionVotes(commMarket, commMarket.proposedOutcome);
     return this.toCommunityMarketSummary(commMarket);
   }
 
@@ -1376,6 +1525,7 @@ export class MemoryProtocolService implements ProtocolService {
       commMarket.outcome = params.ruling;
       this.creditWinners(commMarket.id, params.ruling);
     }
+    this.settleResolutionVotes(commMarket, params.ruling);
 
     return this.toCommunityMarketSummary(commMarket);
   }
@@ -2083,6 +2233,8 @@ export class MemoryProtocolService implements ProtocolService {
     proposalMinVotes: number;
     challengeWindowHours: number;
     disputeBondUsdc: number;
+    resolutionMinVotes?: number;
+    voterBondUsdc?: number;
     treasuryPubkey?: string | null;
   }): Promise<CommunityView> {
     const c = this.findCommunityById(params.communityId);
@@ -2092,6 +2244,12 @@ export class MemoryProtocolService implements ProtocolService {
     c.proposalMinVotes = params.proposalMinVotes;
     c.challengeWindowHours = params.challengeWindowHours;
     c.disputeBondUsdc = params.disputeBondUsdc;
+    if (params.resolutionMinVotes !== undefined) {
+      c.resolutionMinVotes = params.resolutionMinVotes;
+    }
+    if (params.voterBondUsdc !== undefined) {
+      c.voterBondUsdc = params.voterBondUsdc;
+    }
     return {
       id: c.id,
       platform: c.platform,
@@ -2102,6 +2260,8 @@ export class MemoryProtocolService implements ProtocolService {
       proposalMinVotes: c.proposalMinVotes,
       challengeWindowHours: c.challengeWindowHours,
       disputeBondUsdc: c.disputeBondUsdc,
+      resolutionMinVotes: c.resolutionMinVotes,
+      voterBondUsdc: c.voterBondUsdc,
       treasuryPubkey: params.treasuryPubkey ?? null,
     };
   }
@@ -2185,6 +2345,7 @@ export class MemoryProtocolService implements ProtocolService {
       commMarket.outcome = params.ruling;
       this.creditWinners(commMarket.id, params.ruling);
     }
+    this.settleResolutionVotes(commMarket, params.ruling);
 
     return this.toCommunityMarketSummary(commMarket);
   }

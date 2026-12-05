@@ -146,7 +146,51 @@ describe('Admin Curation, 10-Vote Proposals & Optimistic Dispute Flow E2E', () =
     });
     expect(earlyClaim.statusCode).toBe(400);
 
-    // 5. Non-trader cannot dispute (403); regularMember (NO holder) disputes!
+    // 4b. Bonded member result voting ($25 bond required; 0.5% fee reward for correct, 50% slash for wrong)
+    const correctVoter = {
+      platform: 'telegram' as const,
+      platformUserId: 'tg-voter-right',
+      handle: 'voter_right',
+      platformCommunityId: 'tg-group-100',
+      communityName: 'Alpha Traders',
+    };
+    const wrongVoter = {
+      platform: 'telegram' as const,
+      platformUserId: 'tg-voter-wrong',
+      handle: 'voter_wrong',
+      platformCommunityId: 'tg-group-100',
+      communityName: 'Alpha Traders',
+    };
+
+    const rightVote = await app.inject({
+      method: 'POST',
+      url: `/v1/markets/${commMarketId}/vote-resolution`,
+      headers,
+      payload: { actor: correctVoter, side: 'no' },
+    });
+    expect(rightVote.statusCode).toBe(200);
+    expect(rightVote.json().bondUsdc).toBe(25);
+    expect(rightVote.json().newBalanceUsdc).toBe(975);
+
+    // Duplicate vote is blocked (400)
+    const dupVote = await app.inject({
+      method: 'POST',
+      url: `/v1/markets/${commMarketId}/vote-resolution`,
+      headers,
+      payload: { actor: correctVoter, side: 'no' },
+    });
+    expect(dupVote.statusCode).toBe(400);
+
+    const wrongVote = await app.inject({
+      method: 'POST',
+      url: `/v1/markets/${commMarketId}/vote-resolution`,
+      headers,
+      payload: { actor: wrongVoter, side: 'yes' },
+    });
+    expect(wrongVote.statusCode).toBe(200);
+    expect(wrongVote.json().newBalanceUsdc).toBe(975);
+
+    // 5. Even after member voting, non-trader cannot dispute (403); regularMember (NO holder) disputes!
     const nonTraderDispute = await app.inject({
       method: 'POST',
       url: `/v1/markets/${commMarketId}/dispute`,
@@ -176,7 +220,7 @@ describe('Admin Curation, 10-Vote Proposals & Optimistic Dispute Flow E2E', () =
     });
     expect(selfRule.statusCode).toBe(403);
 
-    // 7. Protocol Arbiter rules NO -> overturns rogue admin & refunds disputer's $25 bond
+    // 7. Protocol Arbiter rules NO -> overturns rogue admin, refunds disputer, rewards correct voter (+0.5% fee), slashes wrong voter by 50%
     const arbiterRule = await app.inject({
       method: 'POST',
       url: `/v1/markets/${commMarketId}/rule`,
@@ -186,6 +230,25 @@ describe('Admin Curation, 10-Vote Proposals & Optimistic Dispute Flow E2E', () =
     expect(arbiterRule.statusCode).toBe(200);
     expect(arbiterRule.json().status).toBe('resolved');
     expect(arbiterRule.json().outcome).toBe('no');
+
+    // Verify voter settlements:
+    // Total volume was $100 -> 0.5% voter fee pool = $0.50 -> correctVoter gets $25 + $0.50 = $1000.50
+    // wrongVoter gets slashed 50% ($12.50 to protocol treasury) -> $975 + $12.50 = $987.50
+    const rightProfile = await app.inject({
+      method: 'POST',
+      url: '/v1/identity/profile',
+      headers,
+      payload: { actor: correctVoter },
+    });
+    expect(rightProfile.json().balanceUsdc).toBeCloseTo(1000.5, 2);
+
+    const wrongProfile = await app.inject({
+      method: 'POST',
+      url: '/v1/identity/profile',
+      headers,
+      payload: { actor: wrongVoter },
+    });
+    expect(wrongProfile.json().balanceUsdc).toBeCloseTo(987.5, 2);
 
     // 8. regularMember claims winning NO payout
     const claim = await app.inject({

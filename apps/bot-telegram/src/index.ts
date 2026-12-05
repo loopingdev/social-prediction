@@ -1514,6 +1514,30 @@ bot.on('callback_query:data', async (ctx) => {
       return;
     }
 
+    if (data.startsWith('voteres:')) {
+      const [, shortId, rawSide] = data.split(':');
+      const side = rawSide === 'no' ? 'no' : 'yes';
+      const res = await api.voteResolution(actor, shortId, side);
+      const yesVotes = res.market.resolutionYesVotes ?? 0;
+      const noVotes = res.market.resolutionNoVotes ?? 0;
+      const total = yesVotes + noVotes;
+      const req = res.market.resolutionRequiredVotes ?? 3;
+      await ctx
+        .answerCallbackQuery({
+          text: `Voted ${side.toUpperCase()} ($${res.bondUsdc} USDC bond held) · Tally ${total}/${req}`,
+          show_alert: true,
+        })
+        .catch(() => {});
+      const txNote = res.explorerUrl
+        ? ` · <a href="${res.explorerUrl}">View Bond Tx on Solscan</a>`
+        : '';
+      await ctx.reply(
+        `🗳️ ${mentionUser(ctx)} voted <b>${side.toUpperCase()}</b> on <code>#${res.market.shortId}</code> (<b>$${res.bondUsdc} USDC</b> bond held)\n📊 Tally: <b>YES ${yesVotes}</b> · <b>NO ${noVotes}</b> (${total}/${req} quorum) · 🎁 Reward pool: <b>$${(res.market.voterRewardPoolUsdc ?? 0).toFixed(2)} USDC</b>${txNote}`,
+        { parse_mode: 'HTML', link_preview_options: { is_disabled: true } },
+      );
+      return;
+    }
+
     if (data.startsWith('finalize:')) {
       const shortId = data.slice('finalize:'.length);
       const updated = await api.finalizeMarket(actor, shortId);
@@ -1564,9 +1588,14 @@ bot.on('callback_query:data', async (ctx) => {
     if (
       data.startsWith('trade_quick:') ||
       data.startsWith('trade:') ||
-      data.startsWith('finalize:')
+      data.startsWith('finalize:') ||
+      data.startsWith('voteres:')
     ) {
-      const actionName = data.startsWith('finalize:') ? 'Finalize' : 'Bet';
+      const actionName = data.startsWith('finalize:')
+        ? 'Finalize'
+        : data.startsWith('voteres:')
+          ? 'Result Vote'
+          : 'Bet';
       await ctx
         .reply(
           `❌ ${mentionUser(ctx)} <b>${actionName} Failed:</b> ${escapeHtml(msg)}`,

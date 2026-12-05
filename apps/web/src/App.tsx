@@ -179,6 +179,8 @@ export function App() {
   const [cfgMinVotes, setCfgMinVotes] = useState('10');
   const [cfgChallengeHours, setCfgChallengeHours] = useState('6');
   const [cfgDisputeBond, setCfgDisputeBond] = useState('25');
+  const [cfgResolutionVotes, setCfgResolutionVotes] = useState('3');
+  const [cfgVoterBond, setCfgVoterBond] = useState('25');
   const [cfgTreasuryPubkey, setCfgTreasuryPubkey] = useState('');
 
   const showToast = useCallback(
@@ -290,6 +292,8 @@ export function App() {
     setCfgMinVotes(String(selectedCommunity.proposalMinVotes ?? 10));
     setCfgChallengeHours(String(selectedCommunity.challengeWindowHours ?? 6));
     setCfgDisputeBond(String(selectedCommunity.disputeBondUsdc ?? 25));
+    setCfgResolutionVotes(String(selectedCommunity.resolutionMinVotes ?? 3));
+    setCfgVoterBond(String(selectedCommunity.voterBondUsdc ?? 25));
     setCfgTreasuryPubkey(selectedCommunity.treasuryPubkey ?? '');
   }, [selectedCommunity]);
 
@@ -493,6 +497,11 @@ export function App() {
           proposalMinVotes: Math.max(1, Math.round(Number(cfgMinVotes) || 10)),
           challengeWindowHours: Math.max(0, Number(cfgChallengeHours) || 0),
           disputeBondUsdc: Math.max(0, Number(cfgDisputeBond) || 0),
+          resolutionMinVotes: Math.max(
+            0,
+            Math.round(Number(cfgResolutionVotes) || 0),
+          ),
+          voterBondUsdc: Math.max(0, Number(cfgVoterBond) || 0),
           treasuryPubkey: cfgTreasuryPubkey.trim() || null,
         },
       );
@@ -2297,8 +2306,53 @@ export function App() {
                 style={{ display: 'flex', flexDirection: 'column', gap: 6 }}
               >
                 <span style={{ fontSize: 12, fontWeight: 600 }}>
-                  Community Treasury Wallet (Solana Address — receives 1% fee
-                  on-chain)
+                  Result Verification Quorum (Min Bonded Member Votes)
+                </span>
+                <input
+                  className="input"
+                  type="number"
+                  min={0}
+                  max={1000}
+                  step="1"
+                  value={cfgResolutionVotes}
+                  onChange={(e) => setCfgResolutionVotes(e.target.value)}
+                />
+                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                  Minimum members who must cast a bonded YES/NO vote before a
+                  proposed community market result can finalize (default: 3).
+                  Even after quorum, any trader can still dispute to the
+                  Protocol Arbiter Council.
+                </span>
+              </label>
+
+              <label
+                style={{ display: 'flex', flexDirection: 'column', gap: 6 }}
+              >
+                <span style={{ fontSize: 12, fontWeight: 600 }}>
+                  Result Voter Credibility Bond (USDC)
+                </span>
+                <input
+                  className="input"
+                  type="number"
+                  min={0}
+                  max={10000}
+                  step="1"
+                  value={cfgVoterBond}
+                  onChange={(e) => setCfgVoterBond(e.target.value)}
+                />
+                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                  Held by the platform until finalization/ruling. Correct voters
+                  receive 100% bond back + share of 0.5% market fee pool; wrong
+                  voters are slashed 50% to the Protocol Treasury.
+                </span>
+              </label>
+
+              <label
+                style={{ display: 'flex', flexDirection: 'column', gap: 6 }}
+              >
+                <span style={{ fontSize: 12, fontWeight: 600 }}>
+                  Community Treasury Wallet (Solana Address — receives 0.5% on
+                  community markets / 1% on curated markets)
                 </span>
                 <input
                   className="input mono"

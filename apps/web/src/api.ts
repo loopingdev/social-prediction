@@ -129,6 +129,8 @@ export const dashboardApi = {
       proposalMinVotes: number;
       challengeWindowHours: number;
       disputeBondUsdc: number;
+      resolutionMinVotes?: number;
+      voterBondUsdc?: number;
       treasuryPubkey?: string | null;
     },
   ) =>

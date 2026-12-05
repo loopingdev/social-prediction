@@ -225,6 +225,24 @@ export class ProtocolApiClient {
     );
   }
 
+  voteResolution(
+    actor: ActorContext,
+    marketIdOrShortId: string,
+    side: MarketSide,
+  ) {
+    return this.request<{
+      market: MarketSummary;
+      side: MarketSide;
+      bondUsdc: number;
+      newBalanceUsdc: number;
+      explorerUrl?: string | null;
+    }>(
+      'POST',
+      `/v1/markets/${encodeURIComponent(marketIdOrShortId)}/vote-resolution`,
+      { actor, side },
+    );
+  }
+
   finalizeMarket(actor: ActorContext, marketIdOrShortId: string) {
     return this.request<MarketSummary>(
       'POST',

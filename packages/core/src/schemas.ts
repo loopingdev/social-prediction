@@ -77,6 +77,11 @@ export const resolveMarketSchema = z.object({
   outcome: z.enum(['yes', 'no']),
 });
 
+export const voteResolutionSchema = z.object({
+  actor: actorContextSchema,
+  side: z.enum(['yes', 'no']),
+});
+
 export const finalizeMarketSchema = z.object({
   actor: actorContextSchema,
 });

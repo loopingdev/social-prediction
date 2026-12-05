@@ -118,6 +118,18 @@ export interface ProtocolService {
     outcome: MarketSide;
   }): Promise<MarketSummary>;
 
+  voteMarketResolution(params: {
+    actor: ActorContext;
+    marketIdOrShortId: string;
+    side: MarketSide;
+  }): Promise<{
+    market: MarketSummary;
+    side: MarketSide;
+    bondUsdc: number;
+    newBalanceUsdc: number;
+    explorerUrl?: string | null;
+  }>;
+
   finalizeMarket(params: {
     actor: ActorContext;
     marketIdOrShortId: string;
@@ -285,6 +297,8 @@ export interface ProtocolService {
     proposalMinVotes: number;
     challengeWindowHours: number;
     disputeBondUsdc: number;
+    resolutionMinVotes?: number;
+    voterBondUsdc?: number;
     treasuryPubkey?: string | null;
   }): Promise<CommunityView>;
 

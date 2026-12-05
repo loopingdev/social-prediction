@@ -294,6 +294,10 @@ export class ResultNotifier {
         ? `🛡️ Dispute Bond: **$${disputeBondUsdc.toLocaleString('en-US')} USDC** (refunded if overturned)`
         : '';
 
+    const voterBond = market.voterBondUsdc ?? 25;
+    const reqVotes = market.resolutionRequiredVotes ?? 3;
+    const rewardPool = market.voterRewardPoolUsdc ?? 0;
+
     const tgText = [
       `⏳ <b>RESOLUTION PROPOSED</b>`,
       `🏘️ Community Market`,
@@ -301,17 +305,29 @@ export class ResultNotifier {
       `<b>${escapeHtml(market.question)}</b>`,
       ``,
       `📌 Proposed Outcome: <b>${escapeHtml(outcomeLabel.toUpperCase())}</b>`,
+      `🗳️ Member Vote Quorum: <b>${(market.resolutionYesVotes ?? 0) + (market.resolutionNoVotes ?? 0)}/${reqVotes}</b> · Bond: <b>$${voterBond} USDC</b>`,
+      `🎁 Correct Voters Share: <b>0.5% fee pool ($${rewardPool.toFixed(2)} USDC)</b> (wrong vote = 50% slashed to Protocol Treasury)`,
       `🕒 Challenge Window Ends: <b>${challengeEnds}</b>`,
       bondHtml,
       `💰 Total Volume: <b>$${market.totalVolume.toLocaleString('en-US')}</b>${solscanHtml}`,
       ``,
-      `Disagree with this outcome? Traders holding a position can tap <b>⚠️ Dispute Outcome</b> below or run <code>/dispute ${market.shortId} &lt;reason&gt;</code> before the challenge window closes.`,
+      `Cast your bonded vote below! Even after member quorum is reached, any trader holding a position can still tap <b>⚠️ Dispute Outcome</b> to escalate to the <b>Protocol Arbiter Council</b>.`,
     ]
-      .filter((l, idx) => l !== '' || idx === 2 || idx === 4 || idx === 9)
+      .filter((l, idx) => l !== '' || idx === 2 || idx === 4 || idx === 11)
       .join('\n');
 
     const tgMarkup = {
       inline_keyboard: [
+        [
+          {
+            text: `🗳️ Vote YES ($${voterBond} bond)`,
+            callback_data: `voteres:${market.shortId}:yes`,
+          },
+          {
+            text: `🗳️ Vote NO ($${voterBond} bond)`,
+            callback_data: `voteres:${market.shortId}:no`,
+          },
+        ],
         [
           {
             text: '⚠️ Dispute Outcome',
@@ -335,17 +351,36 @@ export class ResultNotifier {
           title: market.question,
           description: [
             `📌 Proposed Outcome: **${outcomeLabel.toUpperCase()}**`,
+            `🗳️ Member Vote Quorum: **${(market.resolutionYesVotes ?? 0) + (market.resolutionNoVotes ?? 0)}/${reqVotes}** · Bond: **$${voterBond} USDC**`,
+            `🎁 Correct Voters Share: **0.5% fee pool ($${rewardPool.toFixed(2)} USDC)** (wrong vote = 50% slashed to Protocol Treasury)`,
             `🕒 Challenge Window Ends: **${challengeEnds}**`,
             bondMd,
             `💰 Total Volume: **$${market.totalVolume.toLocaleString('en-US')}**${solscanMd}`,
             '',
-            `Disagree? Traders holding a position can click **⚠️ Dispute Outcome** below or run \`/dispute id:${market.shortId} reason:<your reason>\`.`,
+            `Vote below with a **$${voterBond} USDC** bond. Even after member votes pass, any position holder can still click **⚠️ Dispute Outcome** to trigger the **Protocol Arbiter Council**.`,
           ]
-            .filter((l, idx) => l !== '' || idx === 4)
+            .filter((l, idx) => l !== '' || idx === 6)
             .join('\n'),
         },
       ],
       components: [
+        {
+          type: 1,
+          components: [
+            {
+              type: 2,
+              style: 1,
+              label: `🗳️ Vote YES ($${voterBond} bond)`,
+              custom_id: `voteres:${market.shortId}:yes`,
+            },
+            {
+              type: 2,
+              style: 2,
+              label: `🗳️ Vote NO ($${voterBond} bond)`,
+              custom_id: `voteres:${market.shortId}:no`,
+            },
+          ],
+        },
         {
           type: 1,
           components: [

@@ -12,6 +12,10 @@ import {
   DEFAULT_INITIAL_LIQUIDITY,
   DEFAULT_PLATFORM_FEE_BPS,
   DEFAULT_PROPOSAL_QUORUM,
+  DEFAULT_RESOLUTION_QUORUM,
+  DEFAULT_VOTER_BOND_USDC,
+  DEFAULT_VOTER_FEE_BPS,
+  VOTER_SLASH_RATIO,
   type DisputeRuling,
   type LeaderboardEntry,
   type MarketCategory,
@@ -40,6 +44,7 @@ import {
   curatedMarkets,
   dashboardOwners,
   marketProposals,
+  marketResolutionVotes,
   markets,
   positions,
   proposalVotes,
@@ -279,19 +284,36 @@ export class PostgresProtocolService implements ProtocolService {
   ): Promise<MarketSummary> {
     const odds = getOdds(m.yesPool, m.noPool);
     let communityName: string | null = null;
+    let resolutionMinVotes = DEFAULT_RESOLUTION_QUORUM;
+    let voterBondUsdc = DEFAULT_VOTER_BOND_USDC;
     if (m.communityId) {
       const [comm] = await this.db
-        .select({ name: communities.name })
+        .select({
+          name: communities.name,
+          resolutionMinVotes: communities.resolutionMinVotes,
+          voterBondUsdc: communities.voterBondUsdc,
+        })
         .from(communities)
         .where(eq(communities.id, m.communityId))
         .limit(1);
       communityName = comm?.name ?? null;
+      if (comm) {
+        resolutionMinVotes = comm.resolutionMinVotes ?? DEFAULT_RESOLUTION_QUORUM;
+        voterBondUsdc = comm.voterBondUsdc ?? DEFAULT_VOTER_BOND_USDC;
+      }
     }
 
     const [{ count }] = await this.db
       .select({ count: sql<number>`count(distinct ${trades.userId})::int` })
       .from(trades)
       .where(eq(trades.marketId, m.id));
+
+    const voteRows = await this.db
+      .select({ side: marketResolutionVotes.side })
+      .from(marketResolutionVotes)
+      .where(eq(marketResolutionVotes.marketId, m.id));
+    const resolutionYesVotes = voteRows.filter((v) => v.side === 'yes').length;
+    const resolutionNoVotes = voteRows.filter((v) => v.side === 'no').length;
 
     return {
       id: m.id,
@@ -310,6 +332,12 @@ export class PostgresProtocolService implements ProtocolService {
       proposedOutcome: m.proposedOutcome,
       challengeEndsAt: m.challengeEndsAt?.toISOString() ?? null,
       disputeReason: m.disputeReason,
+      resolutionYesVotes,
+      resolutionNoVotes,
+      resolutionRequiredVotes: resolutionMinVotes,
+      voterBondUsdc,
+      voterRewardPoolUsdc:
+        Math.round((m.voterRewardPoolUsdc ?? 0) * 10000) / 10000,
       closesAt: m.closesAt.toISOString(),
       source: 'community',
       imageUrl: m.imageUrl ?? null,
@@ -863,6 +891,8 @@ export class PostgresProtocolService implements ProtocolService {
       proposalMinVotes: c.proposalMinVotes,
       challengeWindowHours: c.challengeWindowHours,
       disputeBondUsdc: c.disputeBondUsdc,
+      resolutionMinVotes: c.resolutionMinVotes ?? DEFAULT_RESOLUTION_QUORUM,
+      voterBondUsdc: c.voterBondUsdc ?? DEFAULT_VOTER_BOND_USDC,
       treasuryPubkey: c.treasuryPubkey ?? null,
       earnedFeesUsdc: Math.round((c.earnedFeesUsdc ?? 0) * 10000) / 10000,
     };
@@ -1385,7 +1415,9 @@ export class PostgresProtocolService implements ProtocolService {
           minSharesOutUsdc: 0,
           communityFeeUsdc: fees.communityFeeUsdc,
           communityTreasuryAddress: feeCommunityTreasury,
-          platformFeeUsdc: fees.platformFeeUsdc,
+          platformFeeUsdc:
+            Math.round((fees.platformFeeUsdc + fees.voterFeeUsdc) * 10000) /
+            10000,
         });
         txSignature = buyRes.signature;
         explorerUrl = buyRes.explorerUrl;
@@ -1409,6 +1441,10 @@ export class PostgresProtocolService implements ProtocolService {
           yesPool: quote.newYesPool,
           noPool: quote.newNoPool,
           totalVolume: commRow.totalVolume + params.amountUsdc,
+          voterRewardPoolUsdc:
+            Math.round(
+              ((commRow.voterRewardPoolUsdc ?? 0) + fees.voterFeeUsdc) * 10000,
+            ) / 10000,
         })
         .where(eq(markets.id, commRow.id))
         .returning();
@@ -1454,6 +1490,7 @@ export class PostgresProtocolService implements ProtocolService {
           side: params.side,
           amountUsdc: params.amountUsdc,
           communityFeeUsdc: fees.communityFeeUsdc,
+          voterFeeUsdc: fees.voterFeeUsdc,
           platformFeeUsdc: fees.platformFeeUsdc,
           sharesOut: quote.sharesOut,
           priceAfter: quote.effectivePrice,
@@ -1513,7 +1550,12 @@ export class PostgresProtocolService implements ProtocolService {
       );
     }
 
-    const jupFees = computeTradeFees(params.amountUsdc);
+    const jupFees = computeTradeFees(
+      params.amountUsdc,
+      DEFAULT_COMMUNITY_FEE_BPS + DEFAULT_VOTER_FEE_BPS,
+      DEFAULT_PLATFORM_FEE_BPS,
+      0,
+    );
     const exec = await this.jupiter.executeOrder({
       traderEncryptedKey: user.encryptedSecretKey,
       market: jupMarket,
@@ -1772,6 +1814,181 @@ export class PostgresProtocolService implements ProtocolService {
     return proposedSummary;
   }
 
+  private async settleResolutionVotes(
+    marketId: string,
+    finalOutcome: MarketSide | 'cancel',
+    voterRewardPoolUsdc: number,
+  ): Promise<void> {
+    const votes = await this.db
+      .select()
+      .from(marketResolutionVotes)
+      .where(
+        and(
+          eq(marketResolutionVotes.marketId, marketId),
+          eq(marketResolutionVotes.settled, false),
+        ),
+      );
+    if (votes.length === 0) return;
+
+    const correctVotes =
+      finalOutcome === 'cancel'
+        ? []
+        : votes.filter((v) => v.side === finalOutcome);
+    const rewardPerCorrectVoter =
+      correctVotes.length > 0 && voterRewardPoolUsdc > 0
+        ? Math.round((voterRewardPoolUsdc / correctVotes.length) * 10000) / 10000
+        : 0;
+
+    const onchainPayouts: Array<{ recipientAddress: string; amountUsdc: number }> = [];
+
+    for (const v of votes) {
+      let refundUsdc = 0;
+      let rewardUsdc = 0;
+      let slashedUsdc = 0;
+
+      if (finalOutcome === 'cancel') {
+        refundUsdc = v.bondUsdc;
+      } else if (v.side === finalOutcome) {
+        refundUsdc = v.bondUsdc;
+        rewardUsdc = rewardPerCorrectVoter;
+      } else {
+        slashedUsdc = Math.round(v.bondUsdc * VOTER_SLASH_RATIO * 100) / 100;
+        refundUsdc = Math.round((v.bondUsdc - slashedUsdc) * 100) / 100;
+      }
+
+      const totalReturn = Math.round((refundUsdc + rewardUsdc) * 10000) / 10000;
+
+      await this.db
+        .update(marketResolutionVotes)
+        .set({ settled: true, rewardUsdc, slashedUsdc })
+        .where(eq(marketResolutionVotes.id, v.id));
+
+      if (totalReturn > 0) {
+        await this.db
+          .update(users)
+          .set({ balanceUsdc: sql`${users.balanceUsdc} + ${totalReturn}` })
+          .where(eq(users.id, v.userId));
+
+        if (this.solana) {
+          const [u] = await this.db
+            .select({ managedPubkey: users.managedPubkey })
+            .from(users)
+            .where(eq(users.id, v.userId))
+            .limit(1);
+          if (u) {
+            onchainPayouts.push({
+              recipientAddress: u.managedPubkey,
+              amountUsdc: totalReturn,
+            });
+          }
+        }
+      }
+    }
+
+    if (this.solana && onchainPayouts.length > 0) {
+      await this.solana
+        .distributeUsdcFromAuthority(onchainPayouts)
+        .catch((err) => {
+          console.error('[solana] Failed to distribute voter settlements:', err);
+        });
+    }
+  }
+
+  async voteMarketResolution(params: {
+    actor: ActorContext;
+    marketIdOrShortId: string;
+    side: MarketSide;
+  }) {
+    const user = await this.ensureUser(params.actor);
+    const commRow = await this.findCommunityMarketRow(params.marketIdOrShortId);
+    if (!commRow) {
+      throw new ProtocolError(404, 'Community market not found');
+    }
+    if (commRow.status !== 'proposed') {
+      throw new ProtocolError(
+        400,
+        `Market is "${commRow.status}" — member result voting is only open during the proposed challenge stage`,
+      );
+    }
+
+    const existingVote = await this.db
+      .select({ id: marketResolutionVotes.id })
+      .from(marketResolutionVotes)
+      .where(
+        and(
+          eq(marketResolutionVotes.marketId, commRow.id),
+          eq(marketResolutionVotes.userId, user.id),
+        ),
+      )
+      .limit(1);
+    if (existingVote.length > 0) {
+      throw new ProtocolError(
+        400,
+        'You have already cast a bonded vote on this market result',
+      );
+    }
+
+    let bond = DEFAULT_VOTER_BOND_USDC;
+    if (commRow.communityId) {
+      const [c] = await this.db
+        .select({ voterBondUsdc: communities.voterBondUsdc })
+        .from(communities)
+        .where(eq(communities.id, commRow.communityId))
+        .limit(1);
+      if (c && c.voterBondUsdc !== undefined) bond = c.voterBondUsdc;
+    }
+
+    const currentBalance = this.solana
+      ? await this.solana.getOnchainUsdcBalance(user.managedPubkey)
+      : user.balanceUsdc;
+
+    if (bond > 0 && currentBalance < bond) {
+      throw new ProtocolError(
+        400,
+        `Voting requires a $${bond} USDC credibility bond held by the platform (your balance: $${currentBalance.toFixed(2)})`,
+      );
+    }
+
+    let explorerUrl: string | null = null;
+    if (this.solana && bond > 0) {
+      const tx = await this.solana.transferUsdc({
+        senderEncryptedKey: user.encryptedSecretKey,
+        destinationAddress: this.solana.authority.publicKey.toBase58(),
+        amountUsdc: bond,
+      });
+      explorerUrl = tx.explorerUrl;
+    }
+
+    const newBalanceUsdc = this.solana
+      ? Math.round(
+          (await this.solana.getOnchainUsdcBalance(user.managedPubkey)) * 100,
+        ) / 100
+      : Math.round((currentBalance - bond) * 100) / 100;
+
+    if (bond > 0) {
+      await this.db
+        .update(users)
+        .set({ balanceUsdc: newBalanceUsdc })
+        .where(eq(users.id, user.id));
+    }
+
+    await this.db.insert(marketResolutionVotes).values({
+      marketId: commRow.id,
+      userId: user.id,
+      side: params.side,
+      bondUsdc: bond,
+    });
+
+    const summary = await this.toCommunityMarketSummary(commRow);
+    return {
+      market: explorerUrl ? { ...summary, explorerUrl } : summary,
+      side: params.side,
+      bondUsdc: bond,
+      newBalanceUsdc,
+      explorerUrl,
+    };
+  }
+
   async finalizeMarket(params: {
     actor: ActorContext;
     marketIdOrShortId: string;
@@ -1793,6 +2010,44 @@ export class PostgresProtocolService implements ProtocolService {
       );
     }
 
+    let requiredVotes = DEFAULT_RESOLUTION_QUORUM;
+    if (commRow.communityId) {
+      const [c] = await this.db
+        .select({ resolutionMinVotes: communities.resolutionMinVotes })
+        .from(communities)
+        .where(eq(communities.id, commRow.communityId))
+        .limit(1);
+      if (c && c.resolutionMinVotes !== undefined) {
+        requiredVotes = c.resolutionMinVotes;
+      }
+    }
+
+    if (requiredVotes > 0) {
+      const voteRows = await this.db
+        .select({ side: marketResolutionVotes.side })
+        .from(marketResolutionVotes)
+        .where(eq(marketResolutionVotes.marketId, commRow.id));
+      const yesVotes = voteRows.filter((v) => v.side === 'yes').length;
+      const noVotes = voteRows.filter((v) => v.side === 'no').length;
+      const totalVotes = yesVotes + noVotes;
+      if (totalVotes < requiredVotes) {
+        throw new ProtocolError(
+          400,
+          `Member result vote quorum not reached (${totalVotes}/${requiredVotes} bonded votes). Members must vote before finalizing.`,
+        );
+      }
+      const proposedVotes =
+        commRow.proposedOutcome === 'yes' ? yesVotes : noVotes;
+      const oppositeVotes =
+        commRow.proposedOutcome === 'yes' ? noVotes : yesVotes;
+      if (proposedVotes < oppositeVotes) {
+        throw new ProtocolError(
+          400,
+          `Member votes oppose proposed ${commRow.proposedOutcome.toUpperCase()} (${yesVotes} YES vs ${noVotes} NO) — dispute the market to escalate to the Protocol Arbiter Council.`,
+        );
+      }
+    }
+
     let txExplorerUrl: string | null = null;
     if (this.solana && commRow.onchainPubkey) {
       const res = await this.solana.finalizeMarket(commRow.shortId);
@@ -1810,6 +2065,11 @@ export class PostgresProtocolService implements ProtocolService {
       .returning();
 
     await this.creditWinners(commRow.id, commRow.proposedOutcome);
+    await this.settleResolutionVotes(
+      commRow.id,
+      commRow.proposedOutcome,
+      commRow.voterRewardPoolUsdc ?? 0,
+    );
     const summary = await this.toCommunityMarketSummary(updated);
     return txExplorerUrl ? { ...summary, explorerUrl: txExplorerUrl } : summary;
   }
@@ -2008,6 +2268,11 @@ export class PostgresProtocolService implements ProtocolService {
     if (params.ruling !== 'cancel') {
       await this.creditWinners(commRow.id, params.ruling);
     }
+    await this.settleResolutionVotes(
+      commRow.id,
+      params.ruling,
+      commRow.voterRewardPoolUsdc ?? 0,
+    );
 
     const summary = await this.toCommunityMarketSummary(updated);
     return txExplorerUrl ? { ...summary, explorerUrl: txExplorerUrl } : summary;
@@ -3039,6 +3304,11 @@ export class PostgresProtocolService implements ProtocolService {
     if (params.ruling !== 'cancel') {
       await this.creditWinners(commRow.id, params.ruling);
     }
+    await this.settleResolutionVotes(
+      commRow.id,
+      params.ruling,
+      commRow.voterRewardPoolUsdc ?? 0,
+    );
 
     const summary = await this.toCommunityMarketSummary(updated);
     const ruledSummary = txExplorerUrl
@@ -3304,6 +3574,8 @@ export class PostgresProtocolService implements ProtocolService {
     proposalMinVotes: number;
     challengeWindowHours: number;
     disputeBondUsdc: number;
+    resolutionMinVotes?: number;
+    voterBondUsdc?: number;
     treasuryPubkey?: string | null;
   }): Promise<CommunityView> {
     if (params.treasuryPubkey && !isValidSolanaAddress(params.treasuryPubkey)) {
@@ -3315,6 +3587,12 @@ export class PostgresProtocolService implements ProtocolService {
         proposalMinVotes: params.proposalMinVotes,
         challengeWindowHours: params.challengeWindowHours,
         disputeBondUsdc: params.disputeBondUsdc,
+        ...(params.resolutionMinVotes !== undefined
+          ? { resolutionMinVotes: params.resolutionMinVotes }
+          : {}),
+        ...(params.voterBondUsdc !== undefined
+          ? { voterBondUsdc: params.voterBondUsdc }
+          : {}),
         ...(params.treasuryPubkey !== undefined
           ? { treasuryPubkey: params.treasuryPubkey }
           : {}),

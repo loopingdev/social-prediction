@@ -788,6 +788,21 @@ async function handleButton(interaction: ButtonInteraction) {
     return;
   }
 
+  if (data.startsWith('voteres:')) {
+    await interaction.deferReply();
+    const [, shortId, rawSide] = data.split(':');
+    const side = rawSide === 'no' ? 'no' : 'yes';
+    const res = await api.voteResolution(actor, shortId, side);
+    const yesVotes = res.market.resolutionYesVotes ?? 0;
+    const noVotes = res.market.resolutionNoVotes ?? 0;
+    const total = yesVotes + noVotes;
+    const req = res.market.resolutionRequiredVotes ?? 3;
+    await interaction.editReply({
+      content: `🗳️ <@${interaction.user.id}> voted **${side.toUpperCase()}** on \`#${res.market.shortId}\` (**$${res.bondUsdc} USDC** bond held)\n📊 Tally: **YES ${yesVotes}** · **NO ${noVotes}** (${total}/${req} quorum) · 🎁 Reward pool: **$${(res.market.voterRewardPoolUsdc ?? 0).toFixed(2)} USDC**${solscanLink(res.explorerUrl)}`,
+    });
+    return;
+  }
+
   if (data.startsWith('finalize:')) {
     await interaction.deferUpdate();
     const shortId = data.slice('finalize:'.length);

@@ -118,6 +118,8 @@ export const communities = pgTable(
       .notNull()
       .default(6),
     disputeBondUsdc: doublePrecision('dispute_bond_usdc').notNull().default(25),
+    resolutionMinVotes: integer('resolution_min_votes').notNull().default(3),
+    voterBondUsdc: doublePrecision('voter_bond_usdc').notNull().default(25),
     treasuryPubkey: varchar('treasury_pubkey', { length: 64 }),
     earnedFeesUsdc: doublePrecision('earned_fees_usdc').notNull().default(0),
     creationPolicy: creationPolicyEnum('creation_policy')
@@ -207,6 +209,9 @@ export const markets = pgTable(
     }),
     disputeReason: text('dispute_reason'),
     disputeBondUsdc: doublePrecision('dispute_bond_usdc').notNull().default(0),
+    voterRewardPoolUsdc: doublePrecision('voter_reward_pool_usdc')
+      .notNull()
+      .default(0),
     closesAt: timestamp('closes_at', { withTimezone: true }).notNull(),
     resolvedAt: timestamp('resolved_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
@@ -262,6 +267,7 @@ export const trades = pgTable(
     side: marketSideEnum('side').notNull(),
     amountUsdc: doublePrecision('amount_usdc').notNull(),
     communityFeeUsdc: doublePrecision('community_fee_usdc').notNull().default(0),
+    voterFeeUsdc: doublePrecision('voter_fee_usdc').notNull().default(0),
     platformFeeUsdc: doublePrecision('platform_fee_usdc').notNull().default(0),
     sharesOut: doublePrecision('shares_out').notNull(),
     priceAfter: doublePrecision('price_after').notNull(),
@@ -396,5 +402,31 @@ export const curatedMarkets = pgTable(
       table.communityId,
       table.jupiterMarketId,
     ),
+  ],
+);
+
+export const marketResolutionVotes = pgTable(
+  'market_resolution_votes',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    marketId: uuid('market_id')
+      .notNull()
+      .references(() => markets.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    side: marketSideEnum('side').notNull(),
+    bondUsdc: doublePrecision('bond_usdc').notNull().default(25),
+    settled: boolean('settled').notNull().default(false),
+    rewardUsdc: doublePrecision('reward_usdc').notNull().default(0),
+    slashedUsdc: doublePrecision('slashed_usdc').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('market_resolution_votes_unique_idx').on(
+      table.marketId,
+      table.userId,
+    ),
+    index('market_resolution_votes_market_idx').on(table.marketId),
   ],
 );
