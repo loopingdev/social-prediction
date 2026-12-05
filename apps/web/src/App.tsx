@@ -107,6 +107,9 @@ export function App() {
   };
   const [communities, setCommunities] = useState<CommunityView[]>([]);
   const [selectedCommunityId, setSelectedCommunityId] = useState<string>('');
+  const [activationPlatform, setActivationPlatform] = useState<
+    'telegram' | 'discord'
+  >('telegram');
   const [activationCode, setActivationCode] = useState<string | null>(null);
   const [toast, setToast] = useState<{
     msg: string;
@@ -193,6 +196,9 @@ export function App() {
     try {
       const data = await dashboardApi.me();
       setOwner(data.owner);
+      if (data.owner.email.endsWith('@discord.local')) {
+        setActivationPlatform('discord');
+      }
       setCommunities(data.communities);
       if (data.communities.length > 0) {
         setSelectedCommunityId((prev) => prev || data.communities[0].id);
@@ -445,9 +451,11 @@ export function App() {
 
   const handleGenerateCode = async () => {
     try {
-      const res = await dashboardApi.createActivationCode('telegram');
+      const res = await dashboardApi.createActivationCode(activationPlatform);
       setActivationCode(res.code);
-      showToast(`Activation code ${res.code} generated (valid 30 min)`);
+      showToast(
+        `${activationPlatform === 'discord' ? 'Discord' : 'Telegram'} activation code ${res.code} generated (valid 30 min)`,
+      );
     } catch (err) {
       showToast(
         err instanceof Error ? err.message : 'Failed to generate code',
@@ -1292,20 +1300,72 @@ export function App() {
           {tab === 'groups' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
               <div className="card">
-                <div className="section-heading" style={{ marginBottom: 4 }}>
-                  <ShieldCheck size={14} /> Activate a Telegram Group
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: 10,
+                    marginBottom: 4,
+                  }}
+                >
+                  <div className="section-heading" style={{ marginBottom: 0 }}>
+                    <ShieldCheck size={14} /> Activate a{' '}
+                    {activationPlatform === 'discord'
+                      ? 'Discord Server'
+                      : 'Telegram Group'}
+                  </div>
+                  <div className="controls" style={{ gap: 6 }}>
+                    <button
+                      type="button"
+                      className={`btn ${activationPlatform === 'telegram' ? 'btn-telegram' : ''}`}
+                      onClick={() => {
+                        setActivationPlatform('telegram');
+                        setActivationCode(null);
+                      }}
+                    >
+                      Telegram Group
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn ${activationPlatform === 'discord' ? 'btn-discord' : ''}`}
+                      onClick={() => {
+                        setActivationPlatform('discord');
+                        setActivationCode(null);
+                      }}
+                    >
+                      Discord Server
+                    </button>
+                  </div>
                 </div>
-                <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
-                  1. Generate a one-time activation code below.
-                  <br />
-                  2. Add <code>@degencompanion_bot</code> to your Telegram group
-                  as an administrator.
-                  <br />
-                  3. Send the activation command inside the group chat.
-                  <br />
-                  4. Members who want to trade send <code>/start</code> to the
-                  bot in DM to provision their Solana wallet.
-                </div>
+                {activationPlatform === 'telegram' ? (
+                  <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+                    1. Generate a one-time activation code below.
+                    <br />
+                    2. Add <code>@socialprediction_bot</code> to your Telegram
+                    group as an administrator.
+                    <br />
+                    3. Send the activation command inside the group chat.
+                    <br />
+                    4. Members who want to trade send <code>/start</code> to the
+                    bot in DM to provision their Solana wallet.
+                  </div>
+                ) : (
+                  <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+                    1. Generate a one-time activation code below.
+                    <br />
+                    2. Invite the Social Prediction Discord bot to your server
+                    with <strong>Send Messages</strong> &amp;{' '}
+                    <strong>Embed Links</strong> permissions.
+                    <br />
+                    3. Run the <code>/activate</code> slash command in your
+                    Discord channel (requires Manage Server permission).
+                    <br />
+                    4. Members run <code>/faucet</code> and <code>/markets</code>{' '}
+                    to start trading gaslessly on Solana.
+                  </div>
+                )}
 
                 <div className="actions-row" style={{ alignItems: 'center' }}>
                   <button
@@ -1317,13 +1377,17 @@ export function App() {
                   {activationCode && (
                     <>
                       <code className="code-box">
-                        /activate {activationCode}
+                        {activationPlatform === 'discord'
+                          ? `/activate code:${activationCode}`
+                          : `/activate ${activationCode}`}
                       </code>
                       <button
                         className="btn"
                         onClick={() => {
                           navigator.clipboard.writeText(
-                            `/activate ${activationCode}`,
+                            activationPlatform === 'discord'
+                              ? `/activate code:${activationCode}`
+                              : `/activate ${activationCode}`,
                           );
                           showToast('Copied activation command');
                         }}
