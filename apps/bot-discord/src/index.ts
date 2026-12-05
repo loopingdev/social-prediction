@@ -661,7 +661,7 @@ async function handleButton(interaction: ButtonInteraction) {
       });
       return;
     }
-    const rawIdx = Number(data.slice('mkt_nav:'.length)) || 0;
+    const rawIdx = Number(data.split(':').pop()) || 0;
     const targetIdx = ((rawIdx % list.length) + list.length) % list.length;
     const pagination = { index: targetIdx, total: list.length };
     await interaction.editReply({

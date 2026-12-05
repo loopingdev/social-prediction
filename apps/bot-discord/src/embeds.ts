@@ -179,7 +179,7 @@ export function buildMarketButtons(
     rows.push(
       new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
-          .setCustomId(`mkt_nav:${prevIdx}`)
+          .setCustomId(`mkt_nav:prev:${prevIdx}`)
           .setLabel('◀️ Prev')
           .setStyle(ButtonStyle.Secondary),
         new ButtonBuilder()
@@ -188,7 +188,7 @@ export function buildMarketButtons(
           .setStyle(ButtonStyle.Secondary)
           .setDisabled(true),
         new ButtonBuilder()
-          .setCustomId(`mkt_nav:${nextIdx}`)
+          .setCustomId(`mkt_nav:next:${nextIdx}`)
           .setLabel('Next ▶️')
           .setStyle(ButtonStyle.Secondary),
       ),
