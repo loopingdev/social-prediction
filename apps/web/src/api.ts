@@ -30,14 +30,15 @@ export function setStoredToken(token: string | null) {
 }
 
 async function apiRequest<T>(
-  method: 'GET' | 'POST',
+  method: 'GET' | 'POST' | 'DELETE',
   path: string,
   body?: unknown,
 ): Promise<T> {
   const token = getStoredToken();
-  const headers: Record<string, string> = {
-    'content-type': 'application/json',
-  };
+  const headers: Record<string, string> = {};
+  if (body !== undefined) {
+    headers['content-type'] = 'application/json';
+  }
   if (token) {
     headers.authorization = `Bearer ${token}`;
   }
@@ -121,6 +122,12 @@ export const dashboardApi = {
       'POST',
       `/v1/owner/communities/${communityId}/toggle`,
       { isActive },
+    ),
+
+  deleteCommunity: (communityId: string) =>
+    apiRequest<{ deleted: boolean; communityId: string; name: string }>(
+      'DELETE',
+      `/v1/owner/communities/${communityId}`,
     ),
 
   updateCommunitySettings: (

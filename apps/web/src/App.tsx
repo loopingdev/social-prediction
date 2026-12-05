@@ -147,6 +147,8 @@ export function App() {
     status: 'suspended' | 'banned';
     reason: string;
   } | null>(null);
+  const [deleteCommunityModal, setDeleteCommunityModal] =
+    useState<CommunityView | null>(null);
   const [battleTitle, setBattleTitle] = useState('');
   const [battleDesc, setBattleDesc] = useState('');
   const [battlePrize, setBattlePrize] = useState('500');
@@ -484,6 +486,27 @@ export function App() {
       );
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Update failed', true);
+    }
+  };
+
+  const handleDeleteCommunity = async (c: CommunityView) => {
+    try {
+      await dashboardApi.deleteCommunity(c.id);
+      const remaining = communities.filter((item) => item.id !== c.id);
+      setCommunities(remaining);
+      if (selectedCommunityId === c.id) {
+        setSelectedCommunityId(remaining[0]?.id ?? '');
+        if (remaining.length === 0) {
+          setTab('groups');
+        }
+      }
+      setDeleteCommunityModal(null);
+      showToast(`Deleted community "${c.name}"`);
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Failed to delete community',
+        true,
+      );
     }
   };
 
@@ -1498,6 +1521,12 @@ export function App() {
                             <Power size={13} />{' '}
                             {c.isActive !== false ? 'Pause' : 'Activate'}
                           </button>
+                          <button
+                            className="btn btn-danger"
+                            onClick={() => setDeleteCommunityModal(c)}
+                          >
+                            <Trash2 size={13} /> Delete
+                          </button>
                         </div>
                       </div>
                     ))}
@@ -2357,19 +2386,28 @@ export function App() {
                 <input
                   className="input mono"
                   type="text"
-                  placeholder="Optional Solana address (leave blank to accrue in protocol escrow)"
+                  placeholder="Optional Solana address (leave blank to stream to your generated wallet)"
                   value={cfgTreasuryPubkey}
                   onChange={(e) => setCfgTreasuryPubkey(e.target.value)}
                 />
                 <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                  When set, your 1% SPL USDC trading fee streams automatically
-                  to this wallet on every trade in your group.
+                  When set, your 0.5% (community markets) / 1% (curated markets)
+                  SPL USDC trading fee streams automatically to this wallet. If
+                  left blank, fees stream directly to your generated Solana
+                  wallet (visible in /wallet and /portfolio).
                 </span>
               </label>
 
               <div className="actions-row">
                 <button type="submit" className="btn btn-primary">
                   Save Settings
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  onClick={() => setDeleteCommunityModal(selectedCommunity)}
+                >
+                  <Trash2 size={13} /> Delete Community
                 </button>
               </div>
               </form>
@@ -3570,6 +3608,64 @@ export function App() {
                     <PauseCircle size={13} /> Confirm Suspend
                   </>
                 )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {deleteCommunityModal && (
+        <div
+          className="modal-backdrop"
+          onClick={() => setDeleteCommunityModal(null)}
+        >
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3 className="modal-title">
+                <Trash2 size={16} color="var(--no)" /> Delete Community
+              </h3>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setDeleteCommunityModal(null)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.5 }}>
+                Are you sure you want to delete{' '}
+                <strong>{deleteCommunityModal.name}</strong> (
+                {deleteCommunityModal.platform.toUpperCase()})?
+              </p>
+              <p
+                style={{
+                  margin: 0,
+                  fontSize: 12.5,
+                  color: 'var(--text-muted)',
+                  lineHeight: 1.5,
+                }}
+              >
+                This removes the group from your dashboard, clears its curated
+                market pins and pending proposals, and disconnects it from
+                active battles. Existing trader positions and on-chain funds
+                remain safe.
+              </p>
+            </div>
+            <div className="modal-footer">
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setDeleteCommunityModal(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={() => handleDeleteCommunity(deleteCommunityModal)}
+              >
+                <Trash2 size={13} /> Confirm Delete
               </button>
             </div>
           </div>

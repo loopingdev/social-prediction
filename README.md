@@ -4,7 +4,7 @@
 
 # Social Prediction Protocol
 
-**Prediction Markets as a Social Layer on Solana** — trade live **Global Prediction Markets** and **on-chain Community Markets** natively inside **Telegram** and **Discord**, powered by a gasless Solana Anchor program, atomic `1% + 1%` revenue sharing, Optimistic Resolution + Protocol Arbiter Council disputes, and Cross-Community Prediction Battles.
+**Prediction Markets as a Social Layer on Solana** — trade live **Global Prediction Markets** and **on-chain Community Markets** natively inside **Telegram** and **Discord**, powered by a gasless Solana Anchor program, atomic `98% / 0.5% / 0.5% / 1%` revenue sharing, **Bonded Member Result Voting** with 50% slashing + Protocol Arbiter Council disputes, and Cross-Community Prediction Battles.
 
 > **Built for the Solana Perps & Prediction Markets Hackathon** (*Consumer Track: "markets inside the apps people already use"*).
 > Runs **live on Solana Devnet** with real Anchor PDAs and SPL Test-USDC so judges can claim free Test USDC with `/faucet` and verify every single transaction on **Solscan** without risking Mainnet funds. Ready for Mainnet by swapping `SOLANA_RPC_URL` and `SOLANA_USDC_MINT` to Circle USDC (`EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`).
@@ -114,7 +114,7 @@ Dedicated governance queue where authenticated Protocol Arbiters inspect dispute
 ## Why This Belongs on Solana
 
 1. **Gasless Consumer UX**: Chat users never touch a seed phrase or buy SOL to start trading. On first interaction, the protocol creates an AES-256-GCM encrypted Solana wallet (exportable to Phantom/Solflare anytime), sponsors SOL gas & PDA rent via the platform authority wallet, and settles every trade on-chain in <1 second.
-2. **Atomic On-Chain Revenue Split (`1% Community + 1% Platform`)**: Every bet executes in a **single atomic Solana transaction** that splits SPL USDC simultaneously: `98%` to the Market Vault PDA, `1%` directly to the Community Owner's Solana treasury wallet, and `1%` to the Platform Protocol treasury (which covers SOL gas).
+2. **Atomic On-Chain Revenue Split (`0.5% Community + 0.5% Correct Voters + 1% Platform`)**: Every community market bet splits SPL USDC on-chain: `98%` to the Market Vault PDA, `0.5%` directly to the Community Owner's Solana wallet (or automatically to their generated wallet if no external address is set), `0.5%` to the **Resolution Voter Reward Pool** (shared equally among correct bonded voters), and `1%` to the Platform Protocol treasury (which covers SOL gas). Auto-resolved curated global markets stream the full `1%` to the Community Owner.
 3. **Verifiable Transparency**: Every bet, tip, faucet mint, withdrawal, resolution proposal, dispute bond, Arbiter ruling, and battle payout includes a clickable **Solscan** transaction link directly in Telegram, Discord, and the Web App.
 
 ---
@@ -147,17 +147,44 @@ social-prediction/
 - **Devnet On-Chain Mirroring**: When running on Devnet (`EXECUTION_MODE=simulated`), curated Jupiter bets lazily mirror onto your Devnet Anchor program so every bet transfers real Devnet SPL Test-USDC and produces a real Solscan tx link.
 - **Community-Proposed Markets (with Images)**: Community members or admins propose custom markets with optional **image URLs** and resolution dates; proposals auto-graduate onto Solana Devnet once they reach the community's configurable vote quorum.
 
-### 2. Sustainable Monetization (`1% Community + 1% Platform`)
+### 2. Sustainable Monetization (`0.5% Community + 0.5% Voters + 1% Platform`)
 - **2% Total Trading Fee** split atomically on-chain:
-  - **1% → Community Owner Treasury** (configurable Solana wallet in Dashboard → Settings; streams SPL USDC automatically on every trade in their group).
-  - **1% → Platform Protocol Treasury** (funds gasless Solana transactions & protocol operations).
   - **98% → Market Vault PDA** (backs winning shares).
+  - **0.5% → Community Owner Wallet** (configurable Solana wallet in Dashboard → Settings; if left blank, automatically streams on-chain to the owner's generated managed wallet visible in `/wallet` & `/portfolio`). *(Curated Jupiter markets that auto-resolve stream the full **1%** to the Community Owner.)*
+  - **0.5% → Resolution Voter Reward Pool** (accumulates per community market and is distributed equally on-chain to members who voted for the correct final outcome).
+  - **1% → Platform Protocol Treasury** (funds gasless Solana transactions & protocol operations).
 - **Live Revenue Analytics**: Both Community Owners (**Settings**) and Platform Admins (**All Communities**) see live volume, trade count, and earned USDC fees.
 
-### 3. Optimistic Resolution, Dispute Bonds & Protocol Arbiter Council
-- **Anti-Self-Ruling Governance**: When a community admin proposes `YES` or `NO`, the bot immediately announces it in the Telegram group with a challenge window and **`⚠️ Dispute Outcome`** + **`✅ Finalize`** buttons.
-- **1-Click Disputes**: Any trader holding a position can dispute via 1-tap Telegram force-reply (`/dispute`), escrowing an anti-spam USDC bond on-chain and freezing payouts.
-- **Arbiter Council Panel**: Community owners **cannot** rule on their own disputed markets (they see a read-only *"Dispute ongoing — awaiting Protocol Arbiter Council"* banner). Only authenticated Platform Admins in **Platform Admin → Dispute Cases** can issue binding `Rule YES`, `Rule NO`, or `Cancel & Refund` rulings (automatically refunding the disputer's bond if overturned and announcing the final outcome to the group).
+### 3. Bonded Member Result Voting, 50% Slashing & Protocol Arbiter Council
+- **Credibility-Bonded Result Voting**: When a community admin proposes `YES` or `NO`, the bot announces it in Telegram and Discord with **`🗳️ Vote YES ($25 bond)`**, **`🗳️ Vote NO ($25 bond)`**, **`⚠️ Dispute Outcome`**, and **`✅ Finalize`** buttons.
+  - Every voter must stake a configurable **USDC credibility bond** (default **$25 USDC**, transferred on-chain to the platform escrow wallet) so low-credibility or spam accounts cannot manipulate outcomes.
+  - Finalization requires both the challenge window to pass **and** the community's bonded vote quorum (default **3 votes**) to support the proposed outcome.
+- **Rewards & 50% Slashing**:
+  - **Correct voters** receive **100% of their $25 bond refunded + an equal share of the 0.5% market fee pool** via batched on-chain SPL USDC transfers.
+  - **Wrong voters** are **slashed by 50%** ($12.50 refunded, $12.50 kept in the **Protocol Treasury wallet**).
+  - **Cancelled markets** refund 100% of every voter's bond.
+- **Post-Vote Disputes → Protocol Arbiter Council**: Even **after** member votes pass quorum, any trader holding a position can still click **`⚠️ Dispute Outcome`** during the challenge window (posting a dispute bond) to freeze payouts and lock out the community owner. Only authenticated Platform Admins in **Platform Admin → Dispute Cases** can issue binding `Rule YES`, `Rule NO`, or `Cancel & Refund` rulings — rewarding honest voters, slashing colluding voters by 50%, refunding the disputer's bond if overturned, and broadcasting the final result to the group.
+- **Trade-Lock & Auto-Broadcast Safeguards**: Custom market proposals created in the Web Dashboard automatically broadcast to the community's Discord server or Telegram group with a 1-tap **`👍 Vote to Approve`** button; curated markets cannot be removed once any member in the community has traded on them.
+
+#### Worked Examples: Bonded Voting, Fee Rewards & 50% Slashing
+
+Assume a community market *"Will SOL close above $250 before Friday 23:59 UTC?"* reaches **$10,000 USDC** total volume (`$9,800` Market Vault · `$100` Protocol Treasury · `$50` Community Owner · **`$50` Resolution Voter Reward Pool**), with a **$25 USDC** voter bond, **3-vote** quorum, and **6-hour** challenge window:
+
+- **Scenario A — Honest Resolution (No Dispute)**
+  - SOL closes at **$262** (`YES`). Admin proposes `YES`.
+  - `@alex`, `@maya`, and `@kaito` vote `YES` (`$25` bond each); `@troll` votes `NO` (`$25` bond). Anyone with `< $25` USDC is blocked from voting.
+  - Challenge window ends with no dispute → market finalizes as `YES`:
+    - **Correct voters (`@alex`, `@maya`, `@kaito`)**: each receives **`$25.00` bond refund + `$16.67` (1/3 of `$50` pool) = `$41.67` USDC** (`+$16.67` profit) on-chain.
+    - **Wrong voter (`@troll`)**: **slashed 50%** → receives **`$12.50` USDC** back; the remaining **`$12.50` USDC** stays in the **Protocol Treasury**.
+- **Scenario B — Collusion Attempt → Post-Vote Dispute → Protocol Arbiter Steps In**
+  - SOL closes at **$240** (`NO`), but a rogue admin proposes `YES` and 2 friends (`@friend1`, `@friend2`) vote `YES` while `@honest_member` votes `NO` (`2 YES vs 1 NO`, quorum `3/3` met).
+  - Even after quorum is met, a `NO` trader clicks **`⚠️ Dispute Outcome`** during the challenge window (posting a `$25` dispute bond) → payouts freeze, the rogue admin is locked out, and the case escalates to the **Protocol Arbiter Council**.
+  - Arbiter rules **`NO`**:
+    - **Disputer**: `$25` dispute bond refunded + claims winning `NO` payout.
+    - **Honest voter (`@honest_member`)**: receives **`$25.00` bond refund + `$50.00` (100% of voter fee pool) = `$75.00` USDC** (`+$50.00` profit) on-chain.
+    - **Colluding wrong voters (`@friend1`, `@friend2`)**: both **slashed 50%** → each loses **`$12.50`** (**`$25.00` total** kept in the **Protocol Treasury**) and only receives `$12.50` back.
+- **Scenario C — Ambiguous / Void Market (Arbiter Rules `Cancel & Refund`)**
+  - If the Arbiter cancels the market, all traders can claim a **100% cost-basis refund**, the disputer's bond is refunded, and **every voter receives 100% of their `$25` bond back** with zero slashing.
 
 ### 4. Cross-Community Prediction Battles
 - **Custom & Searchable Battle Markets**: Platform Admins create battles with USDC prize pools, search & pick exact global markets by category/keyword, and/or create **custom battle markets** (`#B...`) that work across all joining communities.
@@ -248,6 +275,7 @@ PROTOCOL_ARBITER_IDS=your_telegram_user_id
 pnpm db:push
 pnpm --filter @social-prediction/db exec tsx src/migrate-proposal-images.ts
 pnpm --filter @social-prediction/db exec tsx src/migrate-revenue-fees.ts
+pnpm --filter @social-prediction/db exec tsx src/migrate-resolution-votes.ts
 ```
 
 ### 4. Build & Start Everything
@@ -318,15 +346,15 @@ No. On first interaction in Telegram, the protocol creates an AES-256-GCM encryp
 </details>
 
 <details>
-<summary><strong>How do communities earn revenue from their group chats?</strong></summary>
+<summary><strong>How do communities and bonded result voters earn revenue?</strong></summary>
 <br />
-Every trade executes an atomic on-chain SPL USDC split inside a single Solana transaction: <strong>98%</strong> goes into the Market Vault PDA (backing winning shares), <strong>1%</strong> streams directly to the Community Owner's configured Solana treasury wallet, and <strong>1%</strong> goes to the Platform Treasury to cover SOL gas &amp; operations.
+Every trade executes an atomic on-chain SPL USDC split: <strong>98%</strong> goes into the Market Vault PDA (backing winning shares) and <strong>1%</strong> goes to the Platform Treasury to cover SOL gas &amp; operations. On community markets, the remaining 1% splits <strong>0.5% to the Community Owner</strong> (streaming to their configured Solana wallet, or automatically to their generated wallet if left blank) and <strong>0.5% to the Resolution Voter Reward Pool</strong> — shared equally among members who stake a <strong>$25 USDC credibility bond</strong> and vote on the correct result. Curated global markets (auto-resolved) stream the full <strong>1%</strong> to the Community Owner.
 </details>
 
 <details>
-<summary><strong>What prevents a community owner from rigging a custom market's resolution?</strong></summary>
+<summary><strong>How does Bonded Member Result Voting, 50% Slashing, and Arbiter Escalation work?</strong></summary>
 <br />
-Community markets use <strong>Optimistic Resolution + Dispute Bonds</strong>. When an owner proposes <code>YES</code> or <code>NO</code>, the bot announces it in the Telegram group with a challenge window and a 1-tap <code>⚠️ Dispute Outcome</code> button. Any position holder can post a USDC dispute bond to freeze payouts — locking out the community owner so only the independent <strong>Protocol Arbiter Council</strong> (<code>Platform Admin → Dispute Cases</code>) can issue a binding <code>Rule YES</code>, <code>Rule NO</code>, or <code>Cancel &amp; Refund</code> ruling.
+When a community owner proposes <code>YES</code> or <code>NO</code>, the bot broadcasts it to Telegram/Discord with <code>🗳️ Vote YES ($25 bond)</code> and <code>🗳️ Vote NO ($25 bond)</code> buttons. Members must stake a <strong>$25 USDC credibility bond</strong> (held by the platform on-chain) to vote until quorum is reached (default 3 votes): <strong>correct voters</strong> get 100% of their bond back + an equal share of the 0.5% market fee pool, while <strong>wrong voters</strong> are <strong>slashed by 50%</strong> ($12.50 refunded, $12.50 kept in the Protocol Treasury). Even after member votes pass quorum, any trader holding a position can still click <code>⚠️ Dispute Outcome</code> during the challenge window to post a dispute bond, freeze payouts, and escalate to the independent <strong>Protocol Arbiter Council</strong>.
 </details>
 
 <details>

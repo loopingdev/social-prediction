@@ -291,6 +291,11 @@ export interface ProtocolService {
     isActive: boolean;
   }): Promise<CommunityView>;
 
+  deleteCommunity(params: {
+    ownerId: string;
+    communityId: string;
+  }): Promise<{ deleted: boolean; communityId: string; name: string }>;
+
   updateCommunitySettings(params: {
     ownerId: string;
     communityId: string;

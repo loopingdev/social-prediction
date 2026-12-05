@@ -1,4 +1,4 @@
-import type { MarketSummary } from '@social-prediction/core';
+import type { MarketProposalView, MarketSummary } from '@social-prediction/core';
 
 export interface NotificationTarget {
   platform: string;
@@ -141,6 +141,200 @@ export class ResultNotifier {
     } catch {
       return false;
     }
+  }
+
+  async broadcastMarketProposal(
+    proposal: MarketProposalView,
+    targets: NotificationTarget[],
+  ): Promise<{ sent: number; failed: number }> {
+    let sent = 0;
+    let failed = 0;
+
+    const tgText = [
+      `🗳️ <b>NEW MARKET PROPOSAL</b>`,
+      `🏘️ ${escapeHtml(proposal.communityName)} · <code>#${proposal.shortId}</code>`,
+      ``,
+      `<b>${escapeHtml(proposal.question)}</b>`,
+      ...(proposal.description
+        ? [``, escapeHtml(proposal.description)]
+        : []),
+      ``,
+      `👤 Proposed by: <b>${escapeHtml(proposal.proposerName)}</b>`,
+      `📊 Votes: <b>${proposal.approvalCount} / ${proposal.requiredVotes}</b> needed to launch`,
+      ``,
+      `Tap <b>👍 Vote to Approve</b> below to launch this market in your group!`,
+    ].join('\n');
+
+    const tgMarkup = {
+      inline_keyboard: [
+        [
+          {
+            text: `👍 Vote to Approve (${proposal.approvalCount}/${proposal.requiredVotes})`,
+            callback_data: `approve:${proposal.shortId}`,
+          },
+        ],
+      ],
+    };
+
+    const discordPayload: Record<string, unknown> = {
+      embeds: [
+        {
+          color: 0x3b82f6,
+          author: {
+            name: `🗳️ NEW MARKET PROPOSAL · #${proposal.shortId}`,
+          },
+          title: proposal.question,
+          description: [
+            ...(proposal.description ? [proposal.description, ''] : []),
+            `👤 Proposed by: **${proposal.proposerName}**`,
+            `📊 Votes: **${proposal.approvalCount} / ${proposal.requiredVotes}** needed to launch`,
+            '',
+            'Click **👍 Vote to Approve** below to launch this market!',
+          ].join('\n'),
+          ...(proposal.imageUrl ? { image: { url: proposal.imageUrl } } : {}),
+        },
+      ],
+      components: [
+        {
+          type: 1,
+          components: [
+            {
+              type: 2,
+              style: 1,
+              label: `👍 Vote to Approve (${proposal.approvalCount}/${proposal.requiredVotes})`,
+              custom_id: `approve:${proposal.shortId}`,
+            },
+          ],
+        },
+      ],
+    };
+
+    for (const target of targets) {
+      if (target.platform === 'telegram' && this.telegramBotToken) {
+        if (target.platformCommunityId.startsWith('dm:')) continue;
+        const ok = await this.postTelegram(
+          target.platformCommunityId,
+          tgText,
+          tgMarkup,
+        );
+        if (ok) sent += 1;
+        else failed += 1;
+      } else if (target.platform === 'discord' && this.discordBotToken) {
+        if (target.platformCommunityId.startsWith('dm:')) continue;
+        const ok = await this.postDiscord(
+          target.platformCommunityId,
+          discordPayload,
+        );
+        if (ok) sent += 1;
+        else failed += 1;
+      }
+    }
+
+    return { sent, failed };
+  }
+
+  async broadcastMarketLive(
+    market: MarketSummary,
+    targets: NotificationTarget[],
+  ): Promise<{ sent: number; failed: number }> {
+    let sent = 0;
+    let failed = 0;
+
+    const resolveDate = formatUtcDate(market.closesAt);
+    const solscanHtml = market.explorerUrl
+      ? `\n🔗 <a href="${market.explorerUrl}">View on Solscan</a>`
+      : '';
+    const solscanMd = market.explorerUrl
+      ? `\n🔗 [View on Solscan](<${market.explorerUrl}>)`
+      : '';
+
+    const tgText = [
+      `🚀 <b>NEW COMMUNITY MARKET LIVE</b>`,
+      `🏘️ ${escapeHtml(market.communityName || 'Community')} · <code>#${market.shortId}</code>`,
+      ``,
+      `<b>${escapeHtml(market.question)}</b>`,
+      ``,
+      `🔵 YES <b>${market.odds.yesPercent}%</b> · 🔴 NO <b>${market.odds.noPercent}%</b>`,
+      `📅 Closes: <b>${resolveDate}</b>${solscanHtml}`,
+      ``,
+      `Tap below to bet or run <code>/markets</code>!`,
+    ].join('\n');
+
+    const tgMarkup = {
+      inline_keyboard: [
+        [
+          {
+            text: `🔵 YES · Quick Bet`,
+            callback_data: `trade_quick:${market.shortId}:yes`,
+          },
+          {
+            text: `🔴 NO · Quick Bet`,
+            callback_data: `trade_quick:${market.shortId}:no`,
+          },
+        ],
+      ],
+    };
+
+    const discordPayload: Record<string, unknown> = {
+      embeds: [
+        {
+          color: 0x10b981,
+          author: {
+            name: `🚀 NEW COMMUNITY MARKET LIVE · #${market.shortId}`,
+          },
+          title: market.question,
+          description: [
+            `🔵 **YES ${market.odds.yesPercent}%** · 🔴 **NO ${market.odds.noPercent}%**`,
+            `📅 Closes: **${resolveDate}**${solscanMd}`,
+            '',
+            'Click below to place a quick bet or run `/markets`!',
+          ].join('\n'),
+          ...(market.imageUrl ? { image: { url: market.imageUrl } } : {}),
+        },
+      ],
+      components: [
+        {
+          type: 1,
+          components: [
+            {
+              type: 2,
+              style: 3,
+              label: 'YES · Bet $10',
+              custom_id: `trade:${market.shortId}:yes:10`,
+            },
+            {
+              type: 2,
+              style: 4,
+              label: 'NO · Bet $10',
+              custom_id: `trade:${market.shortId}:no:10`,
+            },
+          ],
+        },
+      ],
+    };
+
+    for (const target of targets) {
+      if (target.platform === 'telegram' && this.telegramBotToken) {
+        if (target.platformCommunityId.startsWith('dm:')) continue;
+        const ok = await this.postTelegram(
+          target.platformCommunityId,
+          tgText,
+          tgMarkup,
+        );
+        if (ok) sent += 1;
+        else failed += 1;
+      } else if (target.platform === 'discord' && this.discordBotToken) {
+        if (target.platformCommunityId.startsWith('dm:')) continue;
+        const ok = await this.postDiscord(
+          target.platformCommunityId,
+          discordPayload,
+        );
+        if (ok) sent += 1;
+        else failed += 1;
+      }
+    }
+
+    return { sent, failed };
   }
 
   async broadcastMarketResult(

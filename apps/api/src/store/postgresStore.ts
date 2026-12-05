@@ -878,6 +878,62 @@ export class PostgresProtocolService implements ProtocolService {
     }
   }
 
+  private async resolveCommunityTreasury(communityId: string | null): Promise<{
+    treasuryPubkey: string | null;
+    ownerManagedUserId: string | null;
+  }> {
+    if (!communityId) return { treasuryPubkey: null, ownerManagedUserId: null };
+    const [comm] = await this.db
+      .select({
+        treasuryPubkey: communities.treasuryPubkey,
+        ownerId: communities.ownerId,
+        platform: communities.platform,
+      })
+      .from(communities)
+      .where(eq(communities.id, communityId))
+      .limit(1);
+
+    if (!comm) return { treasuryPubkey: null, ownerManagedUserId: null };
+    if (comm.treasuryPubkey) {
+      return { treasuryPubkey: comm.treasuryPubkey, ownerManagedUserId: null };
+    }
+    if (!comm.ownerId) {
+      return { treasuryPubkey: null, ownerManagedUserId: null };
+    }
+
+    const [owner] = await this.db
+      .select()
+      .from(dashboardOwners)
+      .where(eq(dashboardOwners.id, comm.ownerId))
+      .limit(1);
+    if (!owner) return { treasuryPubkey: null, ownerManagedUserId: null };
+
+    const tgMatch = /^tg_(.+)@telegram\.local$/i.exec(owner.email);
+    const dcMatch = /^dc_(.+)@discord\.local$/i.exec(owner.email);
+    const lookupPlatform = tgMatch
+      ? ('telegram' as const)
+      : dcMatch
+        ? ('discord' as const)
+        : comm.platform;
+    const lookupUserId = tgMatch
+      ? tgMatch[1]
+      : dcMatch
+        ? dcMatch[1]
+        : `owner:${owner.id}`;
+
+    const ownerUser = await this.ensureUser({
+      platform: lookupPlatform,
+      platformUserId: lookupUserId,
+      handle: owner.displayName || lookupUserId,
+      displayName: owner.displayName,
+    });
+
+    return {
+      treasuryPubkey: ownerUser.managedPubkey,
+      ownerManagedUserId: ownerUser.id,
+    };
+  }
+
   private toCommunityView(c: typeof communities.$inferSelect): CommunityView {
     return {
       id: c.id,
@@ -975,6 +1031,34 @@ export class PostgresProtocolService implements ProtocolService {
 
     const jupMarket = await this.jupiter.getMarket(params.jupiterMarketId);
     const targetId = jupMarket?.id ?? params.jupiterMarketId;
+
+    const [marketRow] = await this.db
+      .select({ id: markets.id })
+      .from(markets)
+      .where(
+        jupMarket?.shortId
+          ? sql`(${markets.onchainPubkey} = ${targetId} OR ${markets.shortId} = ${jupMarket.shortId})`
+          : eq(markets.onchainPubkey, targetId),
+      )
+      .limit(1);
+
+    if (marketRow) {
+      const [{ tradeCount }] = await this.db
+        .select({ tradeCount: sql<number>`count(*)::int` })
+        .from(trades)
+        .where(
+          and(
+            eq(trades.marketId, marketRow.id),
+            eq(trades.communityId, community.id),
+          ),
+        );
+      if (tradeCount > 0) {
+        throw new ProtocolError(
+          400,
+          'Cannot remove this market because members in your community have already traded on it',
+        );
+      }
+    }
 
     const deleted = await this.db
       .delete(curatedMarkets)
@@ -1214,21 +1298,45 @@ export class PostgresProtocolService implements ProtocolService {
       userId: user.id,
     });
 
+    const target =
+      community.isActive && params.actor.platformUserId.startsWith('owner:')
+        ? [
+            {
+              platform: community.platform,
+              platformCommunityId: community.platformCommunityId,
+              communityName: community.name,
+            },
+          ]
+        : [];
+
     if (1 >= requiredVotes) {
       const { updatedProposal, createdMarket, txExplorerUrl } =
         await this.graduateProposal(proposal);
       const summary = await this.toCommunityMarketSummary(createdMarket);
+      const finalMarket = txExplorerUrl
+        ? { ...summary, explorerUrl: txExplorerUrl }
+        : summary;
+      if (target.length > 0) {
+        await this.notifier
+          .broadcastMarketLive(finalMarket, target)
+          .catch(() => {});
+      }
       return {
         proposal: await this.toProposalView(updatedProposal),
         graduated: true,
-        market: txExplorerUrl
-          ? { ...summary, explorerUrl: txExplorerUrl }
-          : summary,
+        market: finalMarket,
       };
     }
 
+    const proposalView = await this.toProposalView(proposal);
+    if (target.length > 0) {
+      await this.notifier
+        .broadcastMarketProposal(proposalView, target)
+        .catch(() => {});
+    }
+
     return {
-      proposal: await this.toProposalView(proposal),
+      proposal: proposalView,
       graduated: false,
       market: null,
     };
@@ -1325,12 +1433,31 @@ export class PostgresProtocolService implements ProtocolService {
       const { updatedProposal, createdMarket, txExplorerUrl } =
         await this.graduateProposal(proposal);
       const summary = await this.toCommunityMarketSummary(createdMarket);
+      const finalMarket = txExplorerUrl
+        ? { ...summary, explorerUrl: txExplorerUrl }
+        : summary;
+      if (params.actor.platformUserId.startsWith('owner:')) {
+        const [comm] = await this.db
+          .select()
+          .from(communities)
+          .where(eq(communities.id, proposal.communityId))
+          .limit(1);
+        if (comm && comm.isActive) {
+          await this.notifier
+            .broadcastMarketLive(finalMarket, [
+              {
+                platform: comm.platform,
+                platformCommunityId: comm.platformCommunityId,
+                communityName: comm.name,
+              },
+            ])
+            .catch(() => {});
+        }
+      }
       return {
         proposal: await this.toProposalView(updatedProposal),
         graduated: true,
-        market: txExplorerUrl
-          ? { ...summary, explorerUrl: txExplorerUrl }
-          : summary,
+        market: finalMarket,
       };
     }
 
@@ -1383,15 +1510,10 @@ export class PostgresProtocolService implements ProtocolService {
       let onchainPubkey = commRow.onchainPubkey;
 
       const feeCommunityId = community?.id ?? commRow.communityId;
-      let feeCommunityTreasury: string | null = community?.treasuryPubkey ?? null;
-      if (!feeCommunityTreasury && feeCommunityId && feeCommunityId !== community?.id) {
-        const [fc] = await this.db
-          .select({ treasuryPubkey: communities.treasuryPubkey })
-          .from(communities)
-          .where(eq(communities.id, feeCommunityId))
-          .limit(1);
-        feeCommunityTreasury = fc?.treasuryPubkey ?? null;
-      }
+      const {
+        treasuryPubkey: feeCommunityTreasury,
+        ownerManagedUserId: feeOwnerManagedUserId,
+      } = await this.resolveCommunityTreasury(feeCommunityId);
 
       if (this.solana) {
         if (!onchainPubkey) {
@@ -1505,6 +1627,14 @@ export class PostgresProtocolService implements ProtocolService {
             earnedFeesUsdc: sql`${communities.earnedFeesUsdc} + ${fees.communityFeeUsdc}`,
           })
           .where(eq(communities.id, feeCommunityId));
+        if (feeOwnerManagedUserId) {
+          await this.db
+            .update(users)
+            .set({
+              balanceUsdc: sql`${users.balanceUsdc} + ${fees.communityFeeUsdc}`,
+            })
+            .where(eq(users.id, feeOwnerManagedUserId));
+        }
       }
 
       return {
@@ -1566,6 +1696,11 @@ export class PostgresProtocolService implements ProtocolService {
     let txSignature = exec.txSignature;
     let explorerUrl = exec.explorerUrl;
 
+    const {
+      treasuryPubkey: jupCommunityTreasury,
+      ownerManagedUserId: jupFeeOwnerManagedUserId,
+    } = await this.resolveCommunityTreasury(community?.id ?? null);
+
     if (useDevnetMirror && this.solana) {
       const mirrorShortId = jupMarket.shortId.slice(0, 16);
       const marketPda = this.solana.deriveMarketPda(mirrorShortId);
@@ -1597,7 +1732,7 @@ export class PostgresProtocolService implements ProtocolService {
         amountUsdc: jupFees.netTradeUsdc,
         minSharesOutUsdc: 0,
         communityFeeUsdc: jupFees.communityFeeUsdc,
-        communityTreasuryAddress: community?.treasuryPubkey ?? null,
+        communityTreasuryAddress: jupCommunityTreasury,
         platformFeeUsdc: jupFees.platformFeeUsdc,
       });
       txSignature = buyRes.signature;
@@ -1674,6 +1809,14 @@ export class PostgresProtocolService implements ProtocolService {
           earnedFeesUsdc: sql`${communities.earnedFeesUsdc} + ${jupFees.communityFeeUsdc}`,
         })
         .where(eq(communities.id, community.id));
+      if (jupFeeOwnerManagedUserId) {
+        await this.db
+          .update(users)
+          .set({
+            balanceUsdc: sql`${users.balanceUsdc} + ${jupFees.communityFeeUsdc}`,
+          })
+          .where(eq(users.id, jupFeeOwnerManagedUserId));
+      }
     }
 
     return {
@@ -3568,6 +3711,30 @@ export class PostgresProtocolService implements ProtocolService {
     return this.toCommunityView(updated);
   }
 
+  async deleteCommunity(params: {
+    ownerId: string;
+    communityId: string;
+  }): Promise<{ deleted: boolean; communityId: string; name: string }> {
+    const [existing] = await this.db
+      .select({ id: communities.id, name: communities.name })
+      .from(communities)
+      .where(
+        and(
+          eq(communities.id, params.communityId),
+          eq(communities.ownerId, params.ownerId),
+        ),
+      )
+      .limit(1);
+
+    if (!existing) {
+      throw new ProtocolError(404, 'Community not found for this owner');
+    }
+
+    await this.db.delete(communities).where(eq(communities.id, existing.id));
+
+    return { deleted: true, communityId: existing.id, name: existing.name };
+  }
+
   async updateCommunitySettings(params: {
     ownerId: string;
     communityId: string;
@@ -3640,6 +3807,8 @@ export class PostgresProtocolService implements ProtocolService {
       .from(trades)
       .where(eq(trades.communityId, comm.id));
 
+    const { treasuryPubkey: resolvedTreasury } =
+      await this.resolveCommunityTreasury(comm.id);
     return {
       communityId: comm.id,
       communityName: comm.name,
@@ -3650,7 +3819,7 @@ export class PostgresProtocolService implements ProtocolService {
       platformFeeBps: DEFAULT_PLATFORM_FEE_BPS,
       communityEarnedUsdc: Math.round((agg?.commFees ?? 0) * 100) / 100,
       platformEarnedUsdc: Math.round((agg?.platFees ?? 0) * 100) / 100,
-      treasuryPubkey: comm.treasuryPubkey ?? null,
+      treasuryPubkey: resolvedTreasury,
     };
   }
 

@@ -798,6 +798,20 @@ export class MemoryProtocolService implements ProtocolService {
     }
     const jupMarket = await this.jupiter.getMarket(params.jupiterMarketId);
     const targetId = jupMarket?.id ?? params.jupiterMarketId;
+
+    const hasCommunityTrades = this.trades.some(
+      (t) =>
+        t.communityId === community.id &&
+        (t.marketId === targetId ||
+          (jupMarket?.shortId && t.marketId === jupMarket.shortId)),
+    );
+    if (hasCommunityTrades) {
+      throw new ProtocolError(
+        400,
+        'Cannot remove this market because members in your community have already traded on it',
+      );
+    }
+
     const removed = community.curatedJupiterIds.delete(targetId);
     return { removed, jupiterMarketId: targetId };
   }
@@ -2225,6 +2239,34 @@ export class MemoryProtocolService implements ProtocolService {
     c.isActive = params.isActive;
     c.status = params.isActive ? 'active' : 'paused';
     return this.toCommunityView(c);
+  }
+
+  async deleteCommunity(params: {
+    ownerId: string;
+    communityId: string;
+  }): Promise<{ deleted: boolean; communityId: string; name: string }> {
+    let targetKey: string | null = null;
+    let targetName = '';
+    for (const [k, c] of this.communities.entries()) {
+      if (c.id === params.communityId && c.ownerId === params.ownerId) {
+        targetKey = k;
+        targetName = c.name;
+        break;
+      }
+    }
+    if (!targetKey) {
+      throw new ProtocolError(404, 'Community not found for this owner');
+    }
+    this.communities.delete(targetKey);
+    for (const [pid, p] of this.proposals.entries()) {
+      if (p.communityId === params.communityId) {
+        this.proposals.delete(pid);
+      }
+    }
+    for (const b of this.battles.values()) {
+      b.communityIds.delete(params.communityId);
+    }
+    return { deleted: true, communityId: params.communityId, name: targetName };
   }
 
   async updateCommunitySettings(params: {

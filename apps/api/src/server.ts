@@ -721,6 +721,17 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
     },
   );
 
+  app.delete<{ Params: { id: string } }>(
+    '/v1/owner/communities/:id',
+    async (req) => {
+      const session = requireOwner(req);
+      return service.deleteCommunity({
+        ownerId: session.ownerId,
+        communityId: req.params.id,
+      });
+    },
+  );
+
   app.post<{ Params: { id: string } }>(
     '/v1/owner/communities/:id/settings',
     async (req) => {

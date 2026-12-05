@@ -73,12 +73,12 @@ const FAQ_ITEMS: { q: string; a: string }[] = [
     a: 'No. On your first interaction in Telegram, the protocol creates an AES-256-GCM encrypted Solana wallet automatically and sponsors SOL gas & PDA rent via the platform authority. You can claim free Devnet Test-USDC with /faucet and export your private key to Phantom or Solflare anytime via /export (auto-destructs in 30s).',
   },
   {
-    q: 'How do communities and voters earn revenue from their group chats?',
-    a: 'Every trade executes an atomic on-chain SPL USDC split: 98% goes to the Market Vault PDA (backing winning shares) and 1% goes to the Platform Treasury to subsidize gasless transactions. The remaining 1% splits 0.5% to the Community Owner’s Solana treasury and 0.5% into the Resolution Voter Reward Pool — distributed equally to members who stake a $25 USDC credibility bond and vote on the correct market result.',
+    q: 'How do communities and bonded result voters earn revenue?',
+    a: 'Every trade executes an atomic on-chain SPL USDC split: 98% goes to the Market Vault PDA (backing winning shares) and 1% goes to the Platform Treasury (sponsoring gasless SOL tx fees). On community markets, the remaining 1% splits 0.5% to the Community Owner (streaming to their configured Solana wallet, or automatically to their generated wallet if left blank) and 0.5% into the Resolution Voter Reward Pool — distributed equally to members who stake a $25 USDC bond and vote on the correct result. Curated global markets (auto-resolved) stream the full 1% to the Community Owner.',
   },
   {
-    q: 'What stops a community owner or voters from rigging a custom market outcome?',
-    a: 'Every community market uses Bonded Member Voting + Optimistic Disputes. After an outcome is proposed, members must stake a $25 USDC bond (held by the platform) to vote YES/NO until quorum is met — earning the 0.5% fee pool if right, or getting slashed 50% to the Protocol Treasury if wrong. Even after member votes pass, any position holder can still post a USDC dispute bond to freeze payouts and escalate to the independent Protocol Arbiter Council.',
+    q: 'How does Bonded Member Result Voting, 50% Slashing, and Arbiter Escalation work?',
+    a: 'When a community market outcome is proposed, members must stake a $25 USDC credibility bond (held by the platform on-chain) to vote YES or NO until quorum is reached (default 3 votes). Correct voters get 100% of their $25 bond back plus an equal share of the 0.5% market fee pool. Wrong voters are slashed by 50% ($12.50 refunded, $12.50 kept in the Protocol Treasury). Even after member votes pass quorum, any trader holding a position can still post a USDC dispute bond during the challenge window to freeze payouts and escalate to the independent Protocol Arbiter Council.',
   },
   {
     q: 'How do Cross-Community Battles and prize payouts work?',
@@ -273,8 +273,8 @@ export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
               <span>Gas needed by users</span>
             </div>
             <div className="landing-metric">
-              <strong>1% + 1%</strong>
-              <span>Atomic Community / Protocol split</span>
+              <strong>0.5% + 0.5%</strong>
+              <span>Owner + Correct Voters fee split</span>
             </div>
             <div className="landing-metric">
               <strong>100%</strong>
@@ -652,12 +652,23 @@ export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
                           ⏳ <strong>RESOLUTION PROPOSED</strong> ·{' '}
                           <code>#C82A14</code>
                           <br />
-                          📌 Proposed Outcome: <strong>YES</strong> · 🛡️
-                          Dispute Bond: <strong>$25 USDC</strong>
+                          📌 Proposed: <strong>YES</strong> · 🗳️ Votes:{' '}
+                          <strong>2/3</strong> ($25 bond)
+                          <br />
+                          🎁 Correct voters share <strong>0.5% fee pool</strong>{' '}
+                          (wrong = 50% slash)
                           <span className="tg-inline-time">14:12</span>
                         </div>
                       </div>
                       <div className="tg-kb">
+                        <div className="tg-kb-row">
+                          <span className="tg-kb-btn tg-kb-btn-hl">
+                            🗳️ Vote YES ($25 bond)
+                          </span>
+                          <span className="tg-kb-btn">
+                            🗳️ Vote NO ($25 bond)
+                          </span>
+                        </div>
                         <div className="tg-kb-row">
                           <span className="tg-kb-btn">⚠️ Dispute Outcome</span>
                           <span className="tg-kb-btn">✅ Finalize</span>
@@ -867,11 +878,12 @@ export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
           </div>
           <div className="card">
             <div className="step-num">04</div>
-            <div className="question">Dispute Governance &amp; Battles</div>
+            <div className="question">Bonded Voting, Disputes &amp; Battles</div>
             <p className="landing-card-p">
-              Disputed outcomes lock payouts and escalate to the{' '}
-              <strong>Protocol Arbiter Council</strong>. Communities compete in
-              Cross-Community Battles for weighted SPL USDC prizes.
+              Members stake a <strong>$25 USDC bond</strong> to verify results
+              and share the <strong>0.5% fee pool</strong> (wrong votes slashed
+              50%). Any trader can still dispute to the{' '}
+              <strong>Protocol Arbiter Council</strong>.
             </p>
           </div>
         </div>
@@ -883,7 +895,7 @@ export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
           <div className="section-label" style={{ padding: 0 }}>
             Aligned Incentives
           </div>
-          <h2>Atomic on-chain 1% + 1% revenue split on every trade</h2>
+          <h2>Atomic on-chain 98% / 0.5% / 0.5% / 1% fee split</h2>
         </div>
 
         <div className="landing-econ-grid">

@@ -1514,6 +1514,54 @@ bot.on('callback_query:data', async (ctx) => {
       return;
     }
 
+    if (data.startsWith('approve:')) {
+      const shortId = data.slice('approve:'.length);
+      const res = await api.approveProposal(actor, shortId);
+      if (res.graduated && res.market) {
+        await ctx
+          .answerCallbackQuery({
+            text: `Quorum reached! Market #${res.market.shortId} is now LIVE!`,
+            show_alert: true,
+          })
+          .catch(() => {});
+        const txNote = res.market.explorerUrl
+          ? `\n🔗 <a href="${res.market.explorerUrl}">View on Solscan</a>`
+          : '';
+        await ctx.reply(
+          `🚀 <b>QUORUM REACHED (${res.proposal.approvalCount}/${res.proposal.requiredVotes})!</b>\n\n<b>${escapeHtml(res.market.question)}</b>\n\nMarket <code>#${res.market.shortId}</code> is now LIVE — tap below to bet!${txNote}`,
+          {
+            parse_mode: 'HTML',
+            link_preview_options: { is_disabled: true },
+            reply_markup: {
+              inline_keyboard: [
+                [
+                  {
+                    text: '🔵 YES · Quick Bet',
+                    callback_data: `trade_quick:${res.market.shortId}:yes`,
+                  },
+                  {
+                    text: '🔴 NO · Quick Bet',
+                    callback_data: `trade_quick:${res.market.shortId}:no`,
+                  },
+                ],
+              ],
+            },
+          },
+        );
+      } else {
+        await ctx
+          .answerCallbackQuery({
+            text: `Vote recorded (${res.proposal.approvalCount}/${res.proposal.requiredVotes})`,
+          })
+          .catch(() => {});
+        await ctx.reply(
+          `👍 ${mentionUser(ctx)} voted to approve <code>#${res.proposal.shortId}</code> (<b>${res.proposal.approvalCount}/${res.proposal.requiredVotes}</b> votes)`,
+          { parse_mode: 'HTML' },
+        );
+      }
+      return;
+    }
+
     if (data.startsWith('voteres:')) {
       const [, shortId, rawSide] = data.split(':');
       const side = rawSide === 'no' ? 'no' : 'yes';
