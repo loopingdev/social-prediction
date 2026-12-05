@@ -88,7 +88,7 @@ function formatCountdown(totalSeconds: number): string {
 }
 
 function solscanLink(explorerUrl?: string | null): string {
-  return explorerUrl ? ` · [View on Solscan](${explorerUrl})` : '';
+  return explorerUrl ? ` · [View on Solscan](<${explorerUrl}>)` : '';
 }
 
 function extractActor(

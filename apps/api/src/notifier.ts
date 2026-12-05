@@ -166,7 +166,7 @@ export class ResultNotifier {
       ? `\n🔗 <a href="${market.explorerUrl}">View on Solscan</a>`
       : '';
     const solscanMd = market.explorerUrl
-      ? `\n🔗 [View on Solscan](${market.explorerUrl})`
+      ? `\n🔗 [View on Solscan](<${market.explorerUrl}>)`
       : '';
 
     const tgText = [
@@ -282,7 +282,7 @@ export class ResultNotifier {
       ? `\n🔗 <a href="${market.explorerUrl}">View on Solscan</a>`
       : '';
     const solscanMd = market.explorerUrl
-      ? `\n🔗 [View on Solscan](${market.explorerUrl})`
+      ? `\n🔗 [View on Solscan](<${market.explorerUrl}>)`
       : '';
 
     const bondHtml =
@@ -403,7 +403,7 @@ export class ResultNotifier {
       ? `\n🔗 <a href="${market.explorerUrl}">View on Solscan</a>`
       : '';
     const solscanMd = market.explorerUrl
-      ? `\n🔗 [View on Solscan](${market.explorerUrl})`
+      ? `\n🔗 [View on Solscan](<${market.explorerUrl}>)`
       : '';
 
     const tgText = [
@@ -475,7 +475,7 @@ export class ResultNotifier {
       ? `\n🔗 <a href="${params.explorerUrl}">View on Solscan</a>`
       : '';
     const solscanMd = params.explorerUrl
-      ? `\n🔗 [View on Solscan](${params.explorerUrl})`
+      ? `\n🔗 [View on Solscan](<${params.explorerUrl}>)`
       : '';
 
     const prizeHtml =
@@ -683,10 +683,10 @@ export class ResultNotifier {
 
     const solscanLinksMd = [
       params.payoutExplorerUrl
-        ? `[View Payout Tx on Solscan](${params.payoutExplorerUrl})`
+        ? `[View Payout Tx on Solscan](<${params.payoutExplorerUrl}>)`
         : '',
       params.settleExplorerUrl
-        ? `[View Settlement on Solscan](${params.settleExplorerUrl})`
+        ? `[View Settlement on Solscan](<${params.settleExplorerUrl}>)`
         : '',
     ].filter(Boolean);
 
