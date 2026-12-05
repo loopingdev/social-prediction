@@ -58,6 +58,7 @@ type Tab =
   | 'feed'
   | 'disputes'
   | 'battles'
+  | 'rankings'
   | 'settings'
   | 'admin'
   | 'admin-communities'
@@ -406,9 +407,8 @@ export function App() {
           .catch(() => null);
         setCommunityRevenue(rev);
       } else if (tab === 'battles') {
-        const [bList, lb, rev] = await Promise.all([
+        const [bList, rev] = await Promise.all([
           dashboardApi.listBattles(),
-          dashboardApi.getLeaderboard(adminActor, 'community'),
           selectedCommunity
             ? dashboardApi
                 .getCommunityRevenue(selectedCommunity.id)
@@ -416,8 +416,10 @@ export function App() {
             : Promise.resolve(null),
         ]);
         setBattles(bList);
-        setLeaderboard(lb.entries);
         if (rev) setCommunityRevenue(rev);
+      } else if (tab === 'rankings') {
+        const lb = await dashboardApi.getLeaderboard(adminActor, 'community');
+        setLeaderboard(lb.entries);
       }
     } catch (err) {
       showToast(
@@ -1064,7 +1066,14 @@ export function App() {
               onClick={() => selectTab('battles')}
               disabled={!selectedCommunity}
             >
-              <Swords size={15} /> Battles & Rankings
+              <Swords size={15} /> Battles
+            </button>
+            <button
+              className={`nav-btn ${tab === 'rankings' ? 'active' : ''}`}
+              onClick={() => selectTab('rankings')}
+              disabled={!selectedCommunity}
+            >
+              <Trophy size={15} /> Rankings
             </button>
             <button
               className={`nav-btn ${tab === 'settings' ? 'active' : ''}`}
@@ -1265,7 +1274,8 @@ export function App() {
               {tab === 'curate' && 'Curate Prediction Markets'}
               {tab === 'feed' && 'Community Feed & Proposals'}
               {tab === 'disputes' && 'Resolution & Disputes'}
-              {tab === 'battles' && 'Battles & Leaderboard'}
+              {tab === 'battles' && 'Cross-Community Battles'}
+              {tab === 'rankings' && 'Community Rankings'}
               {tab === 'settings' && 'Community Settings'}
               {tab === 'admin-communities' && 'Platform Admin — All Communities'}
               {tab === 'admin' && 'Platform Admin — Battle Manager'}
@@ -2096,7 +2106,11 @@ export function App() {
                   </div>
                 )}
               </section>
+            </div>
+          )}
 
+          {tab === 'rankings' && adminActor && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
               <section>
                 <h2 className="section-heading">
                   <Trophy size={14} /> Community Trader Leaderboard
