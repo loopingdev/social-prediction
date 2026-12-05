@@ -67,5 +67,14 @@ export default async function handler(
     return;
   }
 
-  await handleTelegramWebhook(req, res);
+  try {
+    await handleTelegramWebhook(req, res);
+  } catch (err) {
+    console.error('[telegram-webhook] Error handling update:', err);
+    if (!res.headersSent) {
+      res.statusCode = 200;
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({ ok: false, error: err instanceof Error ? err.message : 'error' }));
+    }
+  }
 }

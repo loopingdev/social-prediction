@@ -1818,20 +1818,42 @@ async function syncTelegramCommands() {
 
 export { bot, syncTelegramCommands };
 
-// Lazily create the grammY webhook callback ONLY when invoked (on Vercel),
-// because calling webhookCallback(bot) at module load overrides bot.start()
-// and blocks local long-polling.
-let cachedWebhookHandler:
-  | ((req: IncomingMessage, res: ServerResponse) => Promise<void>)
-  | null = null;
-export function handleTelegramWebhook(
-  req: IncomingMessage,
+let botInitPromise: Promise<void> | null = null;
+export async function handleTelegramWebhook(
+  req: IncomingMessage & { body?: unknown },
   res: ServerResponse,
 ): Promise<void> {
-  if (!cachedWebhookHandler) {
-    cachedWebhookHandler = webhookCallback(bot, 'http');
+  if (!botInitPromise) {
+    botInitPromise = bot.init().catch((err) => {
+      botInitPromise = null;
+      throw err;
+    });
   }
-  return cachedWebhookHandler(req, res);
+  await botInitPromise;
+
+  let update: unknown = req.body;
+  if (update === undefined || update === null || update === '') {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    }
+    const raw = Buffer.concat(chunks).toString('utf8').trim();
+    if (raw) {
+      update = JSON.parse(raw);
+    }
+  } else if (typeof update === 'string') {
+    update = JSON.parse(update);
+  }
+
+  if (update && typeof update === 'object') {
+    await bot.handleUpdate(update as Parameters<typeof bot.handleUpdate>[0]);
+  }
+
+  if (!res.headersSent) {
+    res.statusCode = 200;
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ ok: true }));
+  }
 }
 
 async function startLocalPolling() {
