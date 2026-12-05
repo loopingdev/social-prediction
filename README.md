@@ -16,6 +16,7 @@
 | Resource | Address / Solscan Link |
 | :--- | :--- |
 | **Anchor Program ID** | `5kyHMCBzPCukLVZ5p6CCbQFAtWNNoj4oY6U74LqB5wwQ` ([View on Solscan](https://solscan.io/account/5kyHMCBzPCukLVZ5p6CCbQFAtWNNoj4oY6U74LqB5wwQ?cluster=devnet)) |
+| **On-Chain Program IDL** | `4omvzhKbcqkBbYP9Yv6bet3VJqEupQCB1A4ZmG6EP3Nd` ([View IDL Account on Solscan](https://solscan.io/account/4omvzhKbcqkBbYP9Yv6bet3VJqEupQCB1A4ZmG6EP3Nd?cluster=devnet)) |
 | **Devnet Test-USDC Mint (6 dec)** | `EgFwejZD9YBLkMj74jyL6rNDVLbZortQw3n9BVGAzg69` ([View on Solscan](https://solscan.io/token/EgFwejZD9YBLkMj74jyL6rNDVLbZortQw3n9BVGAzg69?cluster=devnet)) |
 | **Program Deploy Tx** | [3B3U5L...uYbQq](https://solscan.io/tx/3B3U5LrksaFH4bm7iScUL13tN5BfZkcZEkyGNBk8aMMcSYN7Gwp4nUWcmgyUd1dk1MVve7vKomMQC5Bjb7KuYbQq?cluster=devnet) |
 
