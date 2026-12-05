@@ -23,6 +23,7 @@ import {
   Layers,
   LogOut,
   Megaphone,
+  Menu,
   PauseCircle,
   Pin,
   Plus,
@@ -99,6 +100,11 @@ export function App() {
   } | null>(null);
 
   const [tab, setTab] = useState<Tab>('groups');
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const selectTab = (next: Tab) => {
+    setTab(next);
+    setMobileNavOpen(false);
+  };
   const [communities, setCommunities] = useState<CommunityView[]>([]);
   const [selectedCommunityId, setSelectedCommunityId] = useState<string>('');
   const [activationCode, setActivationCode] = useState<string | null>(null);
@@ -956,15 +962,32 @@ export function App() {
 
   return (
     <div className="layout">
-      <aside className="sidebar">
-        <div className="brand">
-          <div className="brand-mark">
-            <img src="/logo.png" alt="Social Prediction Protocol" />
+      {mobileNavOpen && (
+        <div
+          className="sidebar-backdrop"
+          onClick={() => setMobileNavOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+      <aside className={`sidebar ${mobileNavOpen ? 'open' : ''}`}>
+        <div className="sidebar-brand-row">
+          <div className="brand">
+            <div className="brand-mark">
+              <img src="/logo.png" alt="Social Prediction Protocol" />
+            </div>
+            <div>
+              <div className="brand-title">Social Prediction</div>
+              <div className="brand-sub">Community App</div>
+            </div>
           </div>
-          <div>
-            <div className="brand-title">Social Prediction</div>
-            <div className="brand-sub">Community App</div>
-          </div>
+          <button
+            type="button"
+            className="icon-btn mobile-close-btn"
+            onClick={() => setMobileNavOpen(false)}
+            aria-label="Close menu"
+          >
+            <X size={18} />
+          </button>
         </div>
 
         <div>
@@ -972,41 +995,41 @@ export function App() {
           <nav className="nav">
             <button
               className={`nav-btn ${tab === 'groups' ? 'active' : ''}`}
-              onClick={() => setTab('groups')}
+              onClick={() => selectTab('groups')}
             >
               <Users size={15} /> Communities
             </button>
             <button
               className={`nav-btn ${tab === 'curate' ? 'active' : ''}`}
-              onClick={() => setTab('curate')}
+              onClick={() => selectTab('curate')}
               disabled={!selectedCommunity}
             >
               <Compass size={15} /> Curate Prediction Markets
             </button>
             <button
               className={`nav-btn ${tab === 'feed' ? 'active' : ''}`}
-              onClick={() => setTab('feed')}
+              onClick={() => selectTab('feed')}
               disabled={!selectedCommunity}
             >
               <Layers size={15} /> Feed & Proposals
             </button>
             <button
               className={`nav-btn ${tab === 'disputes' ? 'active' : ''}`}
-              onClick={() => setTab('disputes')}
+              onClick={() => selectTab('disputes')}
               disabled={!selectedCommunity}
             >
               <Gavel size={15} /> Resolution & Disputes
             </button>
             <button
               className={`nav-btn ${tab === 'battles' ? 'active' : ''}`}
-              onClick={() => setTab('battles')}
+              onClick={() => selectTab('battles')}
               disabled={!selectedCommunity}
             >
               <Swords size={15} /> Battles & Rankings
             </button>
             <button
               className={`nav-btn ${tab === 'settings' ? 'active' : ''}`}
-              onClick={() => setTab('settings')}
+              onClick={() => selectTab('settings')}
               disabled={!selectedCommunity}
             >
               <Settings size={15} /> Settings
@@ -1020,19 +1043,19 @@ export function App() {
             <nav className="nav">
               <button
                 className={`nav-btn ${tab === 'admin-communities' ? 'active' : ''}`}
-                onClick={() => setTab('admin-communities')}
+                onClick={() => selectTab('admin-communities')}
               >
                 <Users size={15} /> All Communities
               </button>
               <button
                 className={`nav-btn ${tab === 'admin' ? 'active' : ''}`}
-                onClick={() => setTab('admin')}
+                onClick={() => selectTab('admin')}
               >
                 <Shield size={15} /> Battle Manager
               </button>
               <button
                 className={`nav-btn ${tab === 'admin-disputes' ? 'active' : ''}`}
-                onClick={() => setTab('admin-disputes')}
+                onClick={() => selectTab('admin-disputes')}
               >
                 <Gavel size={15} /> Dispute Cases
                 {adminDisputes.length > 0 && (
@@ -1186,8 +1209,17 @@ export function App() {
 
       <div className="main-wrap">
         <header className="topbar">
-          <div>
-            <h1 className="topbar-title">
+          <div className="topbar-left">
+            <button
+              type="button"
+              className="icon-btn mobile-menu-btn"
+              onClick={() => setMobileNavOpen(true)}
+              aria-label="Open navigation menu"
+            >
+              <Menu size={18} />
+            </button>
+            <div style={{ minWidth: 0 }}>
+              <h1 className="topbar-title">
               {tab === 'groups' && 'Communities'}
               {tab === 'curate' && 'Curate Prediction Markets'}
               {tab === 'feed' && 'Community Feed & Proposals'}
@@ -1197,17 +1229,18 @@ export function App() {
               {tab === 'admin-communities' && 'Platform Admin — All Communities'}
               {tab === 'admin' && 'Platform Admin — Battle Manager'}
               {tab === 'admin-disputes' && 'Arbiter Council — Dispute Cases'}
-            </h1>
-            <div className="topbar-sub">
-              {tab === 'admin-communities'
-                ? 'Inspect and manage every Telegram group and Discord server registered on the platform'
-                : tab === 'admin'
-                  ? 'Create cross-community battles, assign communities, and distribute winner rewards'
-                  : tab === 'admin-disputes'
-                    ? 'Review escalated community market disputes and issue binding on-chain Arbiter rulings'
-                    : selectedCommunity
-                    ? `${selectedCommunity.name} · ${selectedCommunity.platform.toUpperCase()}`
-                    : 'Activate a Telegram group or Discord server to begin'}
+              </h1>
+              <div className="topbar-sub">
+                {tab === 'admin-communities'
+                  ? 'Inspect and manage every Telegram group and Discord server registered on the platform'
+                  : tab === 'admin'
+                    ? 'Create cross-community battles, assign communities, and distribute winner rewards'
+                    : tab === 'admin-disputes'
+                      ? 'Review escalated community market disputes and issue binding on-chain Arbiter rulings'
+                      : selectedCommunity
+                        ? `${selectedCommunity.name} · ${selectedCommunity.platform.toUpperCase()}`
+                        : 'Activate a Telegram group or Discord server to begin'}
+              </div>
             </div>
           </div>
 
