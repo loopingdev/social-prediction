@@ -3399,7 +3399,14 @@ export class PostgresProtocolService implements ProtocolService {
       .from(trades);
     const [commCount] = await this.db
       .select({ count: sql<number>`count(*)::int` })
-      .from(communities);
+      .from(communities)
+      .where(
+        and(
+          eq(communities.isActive, true),
+          eq(communities.status, 'active'),
+          sql`${communities.platformCommunityId} NOT LIKE 'dm:%'`,
+        ),
+      );
     const [userCount] = await this.db
       .select({ count: sql<number>`count(*)::int` })
       .from(users);
