@@ -1720,11 +1720,42 @@ export { bot, syncTelegramCommands };
 
 export const handleTelegramWebhook = webhookCallback(bot, 'http');
 
+async function startLocalPolling() {
+  process.once('SIGINT', () => bot.stop());
+  process.once('SIGTERM', () => bot.stop());
+
+  try {
+    await bot.api.deleteWebhook({ drop_pending_updates: false });
+  } catch (err) {
+    console.warn('[bot-telegram] deleteWebhook warning:', err);
+  }
+
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    try {
+      await bot.start({
+        onStart: async (info) => {
+          await syncTelegramCommands();
+          console.log(
+            `[bot-telegram] Running as @${info.username} (Trader Mode · local polling)`,
+          );
+        },
+      });
+      return;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('409') && attempt < 5) {
+        console.warn(
+          `[bot-telegram] Polling conflict (attempt ${attempt}/5), retrying in 2s...`,
+        );
+        await new Promise((r) => setTimeout(r, 2000));
+        continue;
+      }
+      console.error('[bot-telegram] Fatal polling error:', err);
+      return;
+    }
+  }
+}
+
 if (!isServerless) {
-  bot.start({
-    onStart: async (info) => {
-      await syncTelegramCommands();
-      console.log(`[bot-telegram] Running as @${info.username} (Trader Mode)`);
-    },
-  });
+  void startLocalPolling();
 }
