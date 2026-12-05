@@ -42,15 +42,18 @@ export class ResultNotifier {
     private readonly discordBotToken?: string,
   ) {}
 
-  private async resolveDiscordChannelId(
-    guildId: string,
-  ): Promise<string | null> {
-    if (!this.discordBotToken) return null;
-    const cached = this.discordChannelCache.get(guildId);
-    if (cached) return cached;
-
+  private async listDiscordCandidateChannels(guildId: string): Promise<string[]> {
+    if (!this.discordBotToken) return [];
     const headers = {
       Authorization: `Bot ${this.discordBotToken}`,
+    };
+    const ordered: string[] = [];
+    const seen = new Set<string>();
+    const pushUnique = (id?: string | null) => {
+      if (id && !seen.has(id)) {
+        seen.add(id);
+        ordered.push(id);
+      }
     };
 
     try {
@@ -60,10 +63,11 @@ export class ResultNotifier {
       );
       if (gRes.ok) {
         const guild = (await gRes.json()) as { system_channel_id?: string | null };
-        if (guild.system_channel_id) {
-          this.discordChannelCache.set(guildId, guild.system_channel_id);
-          return guild.system_channel_id;
-        }
+        pushUnique(guild.system_channel_id);
+      } else {
+        console.warn(
+          `[notifier] Discord GET guild ${guildId} failed (${gRes.status}): ${await gRes.text().catch(() => '')}`,
+        );
       }
 
       const cRes = await fetch(
@@ -73,47 +77,88 @@ export class ResultNotifier {
       if (cRes.ok) {
         const channels = (await cRes.json()) as Array<{
           id: string;
+          name?: string;
           type: number;
           position?: number;
         }>;
-        const textChannel = channels
+        const preferredName = (name?: string) => {
+          const n = (name || '').toLowerCase();
+          if (n.includes('predict') || n.includes('market') || n.includes('bet')) return 0;
+          if (n === 'general' || n.includes('general') || n.includes('chat')) return 1;
+          return 2;
+        };
+        const textChannels = channels
           .filter((c) => c.type === 0)
-          .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))[0];
-        if (textChannel) {
-          this.discordChannelCache.set(guildId, textChannel.id);
-          return textChannel.id;
+          .sort(
+            (a, b) =>
+              preferredName(a.name) - preferredName(b.name) ||
+              (a.position ?? 0) - (b.position ?? 0),
+          );
+        for (const ch of textChannels) {
+          pushUnique(ch.id);
         }
+      } else {
+        console.warn(
+          `[notifier] Discord GET channels for guild ${guildId} failed (${cRes.status}): ${await cRes.text().catch(() => '')}`,
+        );
       }
-    } catch {
-      return null;
+    } catch (err) {
+      console.warn(`[notifier] Discord channel lookup error for guild ${guildId}:`, err);
     }
 
-    return null;
+    return ordered;
   }
 
   private async postDiscord(
     guildId: string,
     payload: Record<string, unknown>,
   ): Promise<boolean> {
-    if (!this.discordBotToken || guildId.startsWith('dm:')) return false;
-    const channelId = await this.resolveDiscordChannelId(guildId);
-    if (!channelId) return false;
-    try {
-      const res = await fetch(
-        `https://discord.com/api/v10/channels/${encodeURIComponent(channelId)}/messages`,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bot ${this.discordBotToken}`,
-            'content-type': 'application/json',
-          },
-          body: JSON.stringify(payload),
-        },
-      );
-      return res.ok;
-    } catch {
+    if (!this.discordBotToken) {
+      console.warn('[notifier] Skipping Discord broadcast: DISCORD_BOT_TOKEN is not set in API env');
       return false;
     }
+    if (guildId.startsWith('dm:')) return false;
+
+    const cached = this.discordChannelCache.get(guildId);
+    const candidates = cached
+      ? [cached, ...(await this.listDiscordCandidateChannels(guildId)).filter((id) => id !== cached)]
+      : await this.listDiscordCandidateChannels(guildId);
+
+    if (candidates.length === 0) {
+      console.warn(`[notifier] No writable text channel found for Discord guild ${guildId}`);
+      return false;
+    }
+
+    for (const channelId of candidates) {
+      try {
+        const res = await fetch(
+          `https://discord.com/api/v10/channels/${encodeURIComponent(channelId)}/messages`,
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bot ${this.discordBotToken}`,
+              'content-type': 'application/json',
+            },
+            body: JSON.stringify(payload),
+          },
+        );
+        if (res.ok) {
+          this.discordChannelCache.set(guildId, channelId);
+          return true;
+        }
+        const errBody = await res.text().catch(() => '');
+        console.warn(
+          `[notifier] Discord POST to channel ${channelId} (guild ${guildId}) failed (${res.status}): ${errBody}`,
+        );
+        if (cached === channelId) {
+          this.discordChannelCache.delete(guildId);
+        }
+      } catch (err) {
+        console.warn(`[notifier] Discord POST network error on channel ${channelId}:`, err);
+      }
+    }
+
+    return false;
   }
 
   private async postTelegram(
