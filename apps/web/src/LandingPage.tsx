@@ -25,8 +25,6 @@ const PROGRAM_ID = '5kyHMCBzPCukLVZ5p6CCbQFAtWNNoj4oY6U74LqB5wwQ';
 const USDC_MINT = 'EgFwejZD9YBLkMj74jyL6rNDVLbZortQw3n9BVGAzg69';
 const PROGRAM_SOLSCAN = `https://solscan.io/account/${PROGRAM_ID}?cluster=devnet`;
 const MINT_SOLSCAN = `https://solscan.io/token/${USDC_MINT}?cluster=devnet`;
-const DEPLOY_TX_SOLSCAN =
-  'https://solscan.io/tx/3B3U5LrksaFH4bm7iScUL13tN5BfZkcZEkyGNBk8aMMcSYN7Gwp4nUWcmgyUd1dk1MVve7vKomMQC5Bjb7KuYbQq?cluster=devnet';
 
 interface DemoScene {
   id: string;
@@ -559,7 +557,7 @@ export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
                       </a>{' '}
                       ·{' '}
                       <a
-                        href={DEPLOY_TX_SOLSCAN}
+                        href={programUrl}
                         target="_blank"
                         rel="noopener noreferrer"
                       >
@@ -744,16 +742,6 @@ export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
               <code className="mono">
                 {USDC_MINT.slice(0, 6)}…{USDC_MINT.slice(-6)}
               </code>
-              <ExternalLink size={12} />
-            </a>
-            <a
-              href={DEPLOY_TX_SOLSCAN}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="onchain-pill"
-            >
-              <span>Deploy Transaction</span>
-              <code className="mono">3B3U5L…uYbQq</code>
               <ExternalLink size={12} />
             </a>
           </div>
