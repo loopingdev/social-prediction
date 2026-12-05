@@ -288,4 +288,14 @@ export interface ProtocolService {
   }): Promise<CommunityRevenueView>;
 
   adminGetPlatformRevenue(): Promise<PlatformRevenueView>;
+
+  getPublicStats(): Promise<{
+    totalVolumeUsdc: number;
+    totalTrades: number;
+    activeCommunities: number;
+    totalTraders: number;
+    totalMarkets: number;
+    totalBattles: number;
+    communityFeesEarnedUsdc: number;
+  }>;
 }

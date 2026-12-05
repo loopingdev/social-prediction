@@ -3388,4 +3388,37 @@ export class PostgresProtocolService implements ProtocolService {
         .sort((a, b) => b.volumeUsdc - a.volumeUsdc),
     };
   }
+
+  async getPublicStats() {
+    const [tradeTotals] = await this.db
+      .select({
+        totalVolume: sql<number>`coalesce(sum(${trades.amountUsdc}), 0)::float8`,
+        totalTrades: sql<number>`count(*)::int`,
+        commFees: sql<number>`coalesce(sum(${trades.communityFeeUsdc}), 0)::float8`,
+      })
+      .from(trades);
+    const [commCount] = await this.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(communities);
+    const [userCount] = await this.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(users);
+    const [marketCount] = await this.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(markets);
+    const [battleCount] = await this.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(battles);
+
+    return {
+      totalVolumeUsdc: Math.round((tradeTotals?.totalVolume ?? 0) * 100) / 100,
+      totalTrades: tradeTotals?.totalTrades ?? 0,
+      activeCommunities: commCount?.count ?? 0,
+      totalTraders: userCount?.count ?? 0,
+      totalMarkets: marketCount?.count ?? 0,
+      totalBattles: battleCount?.count ?? 0,
+      communityFeesEarnedUsdc:
+        Math.round((tradeTotals?.commFees ?? 0) * 100) / 100,
+    };
+  }
 }

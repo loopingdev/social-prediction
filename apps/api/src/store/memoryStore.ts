@@ -2156,4 +2156,18 @@ export class MemoryProtocolService implements ProtocolService {
 
     return this.toCommunityMarketSummary(commMarket);
   }
+
+  async getPublicStats() {
+    const vol = this.trades.reduce((s, t) => s + t.amountUsdc, 0);
+    const totalFees = computeTradeFees(vol);
+    return {
+      totalVolumeUsdc: Math.round(vol * 100) / 100,
+      totalTrades: this.trades.length,
+      activeCommunities: this.communities.size,
+      totalTraders: this.users.size,
+      totalMarkets: this.communityMarkets.size,
+      totalBattles: this.battles.size,
+      communityFeesEarnedUsdc: Math.round(totalFees.communityFeeUsdc * 100) / 100,
+    };
+  }
 }

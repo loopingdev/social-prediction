@@ -320,4 +320,16 @@ export const dashboardApi = {
       `/v1/admin/disputes/${encodeURIComponent(marketShortId)}/rule`,
       { ruling },
     ),
+
+  getPublicStats: () => apiRequest<PublicProtocolStats>('GET', '/v1/stats'),
 };
+
+export interface PublicProtocolStats {
+  totalVolumeUsdc: number;
+  totalTrades: number;
+  activeCommunities: number;
+  totalTraders: number;
+  totalMarkets: number;
+  totalBattles: number;
+  communityFeesEarnedUsdc: number;
+}

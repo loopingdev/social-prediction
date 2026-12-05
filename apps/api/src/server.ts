@@ -179,6 +179,10 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
     timestamp: new Date().toISOString(),
   }));
 
+  app.get('/v1/stats', async () => {
+    return service.getPublicStats();
+  });
+
   app.get('/v1/onchain/status', async () => {
     const programId = process.env.SOLANA_PROGRAM_ID || null;
     const usdcMint = process.env.SOLANA_USDC_MINT || null;

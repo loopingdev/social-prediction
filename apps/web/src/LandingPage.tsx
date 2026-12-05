@@ -14,7 +14,11 @@ import {
   Zap,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import type { OnchainStatus } from './api.ts';
+import {
+  type OnchainStatus,
+  type PublicProtocolStats,
+  dashboardApi,
+} from './api.ts';
 
 interface LandingPageProps {
   onOpenAuth: () => void;
@@ -95,6 +99,14 @@ export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
   const [sceneIdx, setSceneIdx] = useState(1); // Start on the signature /markets betting scene
   const [autoPlay, setAutoPlay] = useState(true);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
+  const [stats, setStats] = useState<PublicProtocolStats | null>(null);
+
+  useEffect(() => {
+    dashboardApi
+      .getPublicStats()
+      .then((s) => setStats(s))
+      .catch(() => {});
+  }, []);
   const [simYesPct, setSimYesPct] = useState(75);
   const [simBetLog, setSimBetLog] = useState<string | null>(
     '✅ @0xElephant bought 13.3 MOUZ on #75600570 for $10',
@@ -221,21 +233,21 @@ export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
           </p>
 
           <div className="controls" style={{ gap: 10 }}>
-            <button
-              className="btn btn-primary"
-              style={{ padding: '11px 18px', fontSize: 13.5 }}
-              onClick={onOpenAuth}
-            >
-              Launch App <ArrowRight size={14} />
-            </button>
             <a
               href="https://t.me/socialprediction_bot"
               target="_blank"
               rel="noopener noreferrer"
               className="btn btn-telegram"
-              style={{ padding: '11px 16px', fontSize: 13.5 }}
+              style={{ padding: '11px 18px', fontSize: 13.5 }}
             >
               <Send size={14} /> Try Telegram Bot <ExternalLink size={12} />
+            </a>
+            <a
+              href="#how-it-works"
+              className="btn"
+              style={{ padding: '11px 16px', fontSize: 13.5, textDecoration: 'none' }}
+            >
+              How It Works <ArrowRight size={13} />
             </a>
           </div>
 
@@ -580,6 +592,63 @@ export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
         </div>
       </section>
 
+      {/* Live Protocol Metrics */}
+      <section className="landing-stats-strip" id="metrics">
+        <div className="landing-stats-head">
+          <span className="badge badge-yes">
+            <span className="live-dot" /> LIVE PROTOCOL METRICS
+          </span>
+          <span className="landing-stats-sub">
+            Real-time activity settled on Solana Devnet
+          </span>
+        </div>
+        <div className="landing-stats-grid">
+          <div className="landing-stat-card">
+            <span className="landing-stat-label">Total Volume</span>
+            <strong className="landing-stat-value mono">
+              {stats
+                ? `$${stats.totalVolumeUsdc.toLocaleString('en-US', {
+                    maximumFractionDigits: 2,
+                  })}`
+                : '—'}
+            </strong>
+            <span className="landing-stat-meta">USDC traded on-chain</span>
+          </div>
+          <div className="landing-stat-card">
+            <span className="landing-stat-label">On-Chain Trades</span>
+            <strong className="landing-stat-value mono">
+              {stats ? stats.totalTrades.toLocaleString('en-US') : '—'}
+            </strong>
+            <span className="landing-stat-meta">Gasless Solana fills</span>
+          </div>
+          <div className="landing-stat-card">
+            <span className="landing-stat-label">Communities</span>
+            <strong className="landing-stat-value mono">
+              {stats ? stats.activeCommunities.toLocaleString('en-US') : '—'}
+            </strong>
+            <span className="landing-stat-meta">Connected Telegram groups</span>
+          </div>
+          <div className="landing-stat-card">
+            <span className="landing-stat-label">Traders</span>
+            <strong className="landing-stat-value mono">
+              {stats ? stats.totalTraders.toLocaleString('en-US') : '—'}
+            </strong>
+            <span className="landing-stat-meta">Managed Solana wallets</span>
+          </div>
+          <div className="landing-stat-card">
+            <span className="landing-stat-label">Markets & Battles</span>
+            <strong className="landing-stat-value mono">
+              {stats ? stats.totalMarkets.toLocaleString('en-US') : '—'}
+            </strong>
+            <span className="landing-stat-meta">
+              {stats
+                ? `${stats.totalBattles.toLocaleString('en-US')} cross-community battle${stats.totalBattles === 1 ? '' : 's'}`
+                : 'Curated & community'}
+            </span>
+          </div>
+        </div>
+      </section>
+
       {/* How It Works */}
       <section className="landing-section" id="how-it-works">
         <div className="landing-section-head">
@@ -710,13 +779,9 @@ export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
                 Mainnet-ready by swapping RPC + Circle USDC mint.
               </p>
             </div>
-            <button
-              className="btn btn-primary"
-              style={{ padding: '11px 18px' }}
-              onClick={onOpenAuth}
-            >
-              Launch App <ArrowRight size={14} />
-            </button>
+            <span className="badge badge-yes" style={{ alignSelf: 'flex-start' }}>
+              <span className="live-dot" /> SOLANA DEVNET · LIVE
+            </span>
           </div>
 
           <div className="landing-onchain-links">
