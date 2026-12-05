@@ -54,6 +54,20 @@ function truncateText(text: string, maxLen: number): string {
   return `${clean.slice(0, maxLen - 1).trimEnd()}…`;
 }
 
+function formatMarketTitle(market: {
+  question?: string;
+  eventTitle?: string;
+  shortId: string;
+}): string {
+  const q = (market.question || '').trim();
+  const ev = (market.eventTitle || '').trim();
+  const full =
+    ev && q && !q.toLowerCase().includes(ev.toLowerCase())
+      ? `${ev}: ${q}`
+      : q || `#${market.shortId}`;
+  return truncateText(full, 88);
+}
+
 function buildPortfolioView(balanceUsdc: number, positions: PositionView[]): {
   text: string;
   keyboard?: InlineKeyboard;
@@ -1436,8 +1450,9 @@ bot.on('callback_query:data', async (ctx) => {
       const txNote = result.explorerUrl
         ? ` · <a href="${result.explorerUrl}">View on Solscan</a>`
         : '';
+      const marketTitle = formatMarketTitle(result.market);
       await ctx.reply(
-        `✅ ${mentionUser(ctx)} bought <b>${result.sharesOut.toFixed(1)} ${escapeHtml(sideLabel)}</b> on <code>#${shortId}</code> for $${result.amountUsdc}${txNote}`,
+        `✅ ${mentionUser(ctx)} bought <b>${result.sharesOut.toFixed(1)} ${escapeHtml(sideLabel)}</b> on <b>${escapeHtml(marketTitle)}</b> for $${result.amountUsdc}${txNote}`,
         { parse_mode: 'HTML', link_preview_options: { is_disabled: true } },
       );
       return;
@@ -1653,8 +1668,9 @@ bot.on('message:text', async (ctx) => {
     const txNote = result.explorerUrl
       ? ` · <a href="${result.explorerUrl}">View on Solscan</a>`
       : '';
+    const marketTitle = formatMarketTitle(result.market);
     await ctx.reply(
-      `✅ ${mentionUser(ctx)} bought <b>${result.sharesOut.toFixed(1)} ${escapeHtml(sideLabel)}</b> on <code>#${pending.shortId}</code> for $${result.amountUsdc}${txNote}`,
+      `✅ ${mentionUser(ctx)} bought <b>${result.sharesOut.toFixed(1)} ${escapeHtml(sideLabel)}</b> on <b>${escapeHtml(marketTitle)}</b> for $${result.amountUsdc}${txNote}`,
       {
         parse_mode: 'HTML',
         link_preview_options: { is_disabled: true },

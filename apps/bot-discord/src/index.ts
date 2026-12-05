@@ -91,6 +91,20 @@ function solscanLink(explorerUrl?: string | null): string {
   return explorerUrl ? ` · [View on Solscan](<${explorerUrl}>)` : '';
 }
 
+function formatMarketTitle(market: {
+  question?: string;
+  eventTitle?: string;
+  shortId: string;
+}): string {
+  const q = (market.question || '').trim();
+  const ev = (market.eventTitle || '').trim();
+  const full =
+    ev && q && !q.toLowerCase().includes(ev.toLowerCase())
+      ? `${ev}: ${q}`
+      : q || `#${market.shortId}`;
+  return full.length > 88 ? `${full.slice(0, 87).trimEnd()}…` : full;
+}
+
 function extractActor(
   interaction:
     | ChatInputCommandInteraction
@@ -726,8 +740,9 @@ async function handleButton(interaction: ButtonInteraction) {
         components: buildMarketButtons(result.market),
       });
     }
+    const marketTitle = formatMarketTitle(result.market);
     await interaction.followUp({
-      content: `✅ <@${interaction.user.id}> bought **${result.sharesOut.toFixed(1)} ${sideLabel}** on \`#${shortId}\` for $${result.amountUsdc} (Balance: $${result.newBalanceUsdc.toLocaleString('en-US')} USDC)${txNote}`,
+      content: `✅ <@${interaction.user.id}> bought **${result.sharesOut.toFixed(1)} ${sideLabel}** on **${marketTitle}** for $${result.amountUsdc} (Balance: $${result.newBalanceUsdc.toLocaleString('en-US')} USDC)${txNote}`,
     });
     return;
   }
