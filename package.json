@@ -2,6 +2,7 @@
   "name": "social-prediction",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
   "description": "Multi-Social Prediction Market Protocol on Solana",
   "scripts": {
     "build": "pnpm -r build",

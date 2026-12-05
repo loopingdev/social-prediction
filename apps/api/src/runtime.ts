@@ -32,39 +32,46 @@ export function createApiRuntime(options?: { logger?: boolean }): ApiRuntime {
 
   let solana: SolanaProgramClient | undefined;
   if (config.solanaRpcUrl && config.solanaProgramId && config.solanaUsdcMint) {
-    if (config.solanaAuthorityKeypairJson) {
-      solana = new SolanaProgramClient({
-        rpcUrl: config.solanaRpcUrl,
-        programId: config.solanaProgramId,
-        usdcMint: config.solanaUsdcMint,
-        authorityKeypairJson: config.solanaAuthorityKeypairJson,
-        encryptionKeyHex: config.walletEncryptionKey,
-      });
-      console.log(
-        `[api] On-chain Solana Anchor client ENABLED via SOLANA_AUTHORITY_KEYPAIR_JSON (program=${config.solanaProgramId})`,
-      );
-    } else if (config.solanaAuthorityKeypairPath) {
-      const candidatePaths = [
-        resolve(process.cwd(), config.solanaAuthorityKeypairPath),
-        resolve(process.cwd(), '../..', config.solanaAuthorityKeypairPath),
-      ];
-      const resolvedKeypairPath = candidatePaths.find((p) => existsSync(p));
-      if (resolvedKeypairPath) {
+    try {
+      if (config.solanaAuthorityKeypairJson) {
         solana = new SolanaProgramClient({
           rpcUrl: config.solanaRpcUrl,
           programId: config.solanaProgramId,
           usdcMint: config.solanaUsdcMint,
-          authorityKeypairPath: resolvedKeypairPath,
+          authorityKeypairJson: config.solanaAuthorityKeypairJson,
           encryptionKeyHex: config.walletEncryptionKey,
         });
         console.log(
-          `[api] On-chain Solana Anchor client ENABLED (program=${config.solanaProgramId}, mint=${config.solanaUsdcMint}, rpc=${config.solanaRpcUrl})`,
+          `[api] On-chain Solana Anchor client ENABLED via SOLANA_AUTHORITY_KEYPAIR_JSON (program=${config.solanaProgramId})`,
         );
-      } else {
-        console.warn(
-          `[api] SOLANA_AUTHORITY_KEYPAIR_PATH not found at ${candidatePaths.join(' or ')} — on-chain execution disabled`,
-        );
+      } else if (config.solanaAuthorityKeypairPath) {
+        const candidatePaths = [
+          resolve(process.cwd(), config.solanaAuthorityKeypairPath),
+          resolve(process.cwd(), '../..', config.solanaAuthorityKeypairPath),
+        ];
+        const resolvedKeypairPath = candidatePaths.find((p) => existsSync(p));
+        if (resolvedKeypairPath) {
+          solana = new SolanaProgramClient({
+            rpcUrl: config.solanaRpcUrl,
+            programId: config.solanaProgramId,
+            usdcMint: config.solanaUsdcMint,
+            authorityKeypairPath: resolvedKeypairPath,
+            encryptionKeyHex: config.walletEncryptionKey,
+          });
+          console.log(
+            `[api] On-chain Solana Anchor client ENABLED (program=${config.solanaProgramId}, mint=${config.solanaUsdcMint}, rpc=${config.solanaRpcUrl})`,
+          );
+        } else {
+          console.warn(
+            `[api] SOLANA_AUTHORITY_KEYPAIR_PATH not found at ${candidatePaths.join(' or ')} — on-chain execution disabled`,
+          );
+        }
       }
+    } catch (err) {
+      console.error(
+        '[api] Failed to initialize SolanaProgramClient (continuing without on-chain client):',
+        err,
+      );
     }
   }
 
