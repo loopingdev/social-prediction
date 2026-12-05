@@ -1343,6 +1343,19 @@ button.tg-kb-btn:hover {
   font-weight: 600;
 }
 
+.btn-telegram {
+  background: rgba(34, 158, 217, 0.14);
+  border-color: rgba(56, 189, 248, 0.35);
+  color: #7dd3fc;
+  text-decoration: none;
+}
+
+.btn-telegram:hover {
+  background: rgba(34, 158, 217, 0.24);
+  border-color: rgba(56, 189, 248, 0.65);
+  color: #e0f2fe;
+}
+
 .landing-faq-list {
   display: grid;
   gap: 10px;

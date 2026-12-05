@@ -189,10 +189,9 @@ export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
               href="https://t.me/socialprediction_bot"
               target="_blank"
               rel="noopener noreferrer"
-              className="btn"
+              className="btn btn-telegram"
             >
-              <Send size={12} /> @socialprediction_bot{' '}
-              <ExternalLink size={12} />
+              <Send size={13} /> Try the Bot
             </a>
             <button className="btn btn-primary" onClick={onOpenAuth}>
               Launch App <ArrowRight size={13} />
@@ -232,13 +231,13 @@ export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
               Launch App <ArrowRight size={14} />
             </button>
             <a
-              href={programUrl}
+              href="https://t.me/socialprediction_bot"
               target="_blank"
               rel="noopener noreferrer"
-              className="btn"
+              className="btn btn-telegram"
               style={{ padding: '11px 16px', fontSize: 13.5 }}
             >
-              Inspect Anchor Program <ExternalLink size={13} />
+              <Send size={14} /> Try Telegram Bot <ExternalLink size={12} />
             </a>
           </div>
 
