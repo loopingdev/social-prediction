@@ -5,7 +5,8 @@
   "outputDirectory": "apps/web/dist",
   "functions": {
     "api/**/*.ts": {
-      "maxDuration": 60
+      "maxDuration": 60,
+      "includeFiles": "{apps/api/dist/**,apps/bot-telegram/dist/**,packages/*/dist/**}"
     }
   },
   "rewrites": [

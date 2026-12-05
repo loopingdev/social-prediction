@@ -1,12 +1,13 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { type ApiRuntime, createApiRuntime } from '../apps/api/dist/runtime.js';
+import type { ApiRuntime } from '../apps/api/dist/runtime.js';
 
 let cachedRuntime: ApiRuntime | null = null;
 let readyPromise: Promise<void> | null = null;
 
-function getRuntime(): ApiRuntime {
+async function getRuntime(): Promise<ApiRuntime> {
   if (!cachedRuntime) {
-    cachedRuntime = createApiRuntime({ logger: false });
+    const mod = await import('../apps/api/dist/runtime.js');
+    cachedRuntime = mod.createApiRuntime({ logger: false });
   }
   return cachedRuntime;
 }
@@ -16,7 +17,7 @@ export default async function handler(
   res: ServerResponse,
 ): Promise<void> {
   try {
-    const runtime = getRuntime();
+    const runtime = await getRuntime();
     if (!readyPromise) {
       readyPromise = Promise.resolve(runtime.app.ready()).then(() => undefined);
     }
