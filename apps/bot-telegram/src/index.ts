@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { resolve } from 'node:path';
 import {
   type ActorContext,
@@ -1718,7 +1719,21 @@ async function syncTelegramCommands() {
 
 export { bot, syncTelegramCommands };
 
-export const handleTelegramWebhook = webhookCallback(bot, 'http');
+// Lazily create the grammY webhook callback ONLY when invoked (on Vercel),
+// because calling webhookCallback(bot) at module load overrides bot.start()
+// and blocks local long-polling.
+let cachedWebhookHandler:
+  | ((req: IncomingMessage, res: ServerResponse) => Promise<void>)
+  | null = null;
+export function handleTelegramWebhook(
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<void> {
+  if (!cachedWebhookHandler) {
+    cachedWebhookHandler = webhookCallback(bot, 'http');
+  }
+  return cachedWebhookHandler(req, res);
+}
 
 async function startLocalPolling() {
   process.once('SIGINT', () => bot.stop());
