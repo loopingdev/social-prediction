@@ -45,16 +45,23 @@ export class ProtocolApiClient {
     });
 
     const data = (await res.json().catch(() => ({}))) as {
-      error?: string;
+      error?: string | { message?: string; code?: string };
+      message?: string;
       details?: string[];
       retryAfterSeconds?: number;
     };
 
     if (!res.ok) {
+      const errMsg =
+        typeof data.error === 'string'
+          ? data.error
+          : data.error && typeof data.error === 'object'
+            ? data.error.message || data.error.code || JSON.stringify(data.error)
+            : data.message || res.statusText || `HTTP ${res.status}`;
       const detail = data.details?.length ? ` (${data.details.join('; ')})` : '';
       throw new ProtocolApiError(
         res.status,
-        `${data.error || res.statusText}${detail}`,
+        `${errMsg}${detail}`,
         typeof data.retryAfterSeconds === 'number'
           ? data.retryAfterSeconds
           : undefined,

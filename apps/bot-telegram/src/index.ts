@@ -41,6 +41,9 @@ function resolveApiBaseUrl(): string {
   if (process.env.PUBLIC_APP_URL) {
     return `${process.env.PUBLIC_APP_URL.replace(/\/$/, '')}/api`;
   }
+  if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
+    return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL.replace(/^https?:\/\//, '').replace(/\/$/, '')}/api`;
+  }
   if (process.env.VERCEL_URL) {
     return `https://${process.env.VERCEL_URL}/api`;
   }
