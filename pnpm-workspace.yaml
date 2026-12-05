@@ -7,3 +7,6 @@ allowBuilds:
   bufferutil: true
   utf-8-validate: true
   bigint-buffer: false
+
+overrides:
+  uuid: "9.0.1"
