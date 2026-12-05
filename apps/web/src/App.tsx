@@ -1368,6 +1368,28 @@ export function App() {
                 )}
 
                 <div className="actions-row" style={{ alignItems: 'center' }}>
+                  {activationPlatform === 'telegram' ? (
+                    <a
+                      href={`https://t.me/${onchainStatus?.telegramBotUsername || 'socialprediction_bot'}?startgroup=true&admin=post_messages+delete_messages+pin_messages`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn btn-telegram"
+                    >
+                      <Send size={13} /> Invite Bot to Telegram Group{' '}
+                      <ExternalLink size={12} />
+                    </a>
+                  ) : onchainStatus?.discordClientId ? (
+                    <a
+                      href={`https://discord.com/oauth2/authorize?client_id=${encodeURIComponent(onchainStatus.discordClientId)}&permissions=277025459200&scope=bot%20applications.commands`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn btn-discord"
+                      style={{ textDecoration: 'none' }}
+                    >
+                      <Plus size={13} /> Invite Bot to Discord Server{' '}
+                      <ExternalLink size={12} />
+                    </a>
+                  ) : null}
                   <button
                     className="btn btn-primary"
                     onClick={handleGenerateCode}

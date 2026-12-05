@@ -62,6 +62,8 @@ export interface OnchainStatus {
   cluster: 'devnet' | 'mainnet-beta' | 'testnet';
   programId: string | null;
   usdcMint: string | null;
+  telegramBotUsername?: string | null;
+  discordClientId?: string | null;
   programExplorerUrl: string | null;
   mintExplorerUrl: string | null;
 }

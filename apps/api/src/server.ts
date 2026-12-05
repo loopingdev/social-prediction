@@ -195,11 +195,15 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
     const rpcUrl = process.env.SOLANA_RPC_URL || null;
     const cluster = rpcUrl?.includes('mainnet') ? 'mainnet-beta' : 'devnet';
     const suffix = cluster === 'mainnet-beta' ? '' : `?cluster=${cluster}`;
+    const telegramBotUsername = await resolveTelegramBotUsername();
+    const discordClientId = process.env.DISCORD_CLIENT_ID || null;
     return {
       enabled: Boolean(programId && usdcMint && rpcUrl),
       cluster,
       programId,
       usdcMint,
+      telegramBotUsername,
+      discordClientId,
       programExplorerUrl: programId
         ? `https://solscan.io/account/${programId}${suffix}`
         : null,
