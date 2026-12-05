@@ -31,7 +31,13 @@ if (!token && !isServerless) {
 }
 
 function resolveApiBaseUrl(): string {
-  if (process.env.API_BASE_URL) return process.env.API_BASE_URL;
+  const configured = process.env.API_BASE_URL?.trim();
+  const isLocalUrl =
+    configured &&
+    (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(configured));
+  if (configured && !(isServerless && isLocalUrl)) {
+    return configured.replace(/\/$/, '');
+  }
   if (process.env.PUBLIC_APP_URL) {
     return `${process.env.PUBLIC_APP_URL.replace(/\/$/, '')}/api`;
   }
