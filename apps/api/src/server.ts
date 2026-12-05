@@ -145,7 +145,7 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
         // fallback below
       }
     }
-    return 'degencompanion_bot';
+    return 'socialprediction_bot';
   }
 
   app.addHook('onRequest', async (req, reply) => {

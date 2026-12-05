@@ -186,12 +186,12 @@ export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
 
           <div className="controls">
             <a
-              href={programUrl}
+              href="https://t.me/socialprediction_bot"
               target="_blank"
               rel="noopener noreferrer"
               className="btn"
             >
-              <span className="live-dot" /> Solscan{' '}
+              <Send size={12} /> @socialprediction_bot{' '}
               <ExternalLink size={12} />
             </a>
             <button className="btn btn-primary" onClick={onOpenAuth}>
@@ -282,7 +282,7 @@ export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div className="tg-chat-name">Solana Alpha Traders</div>
                 <div className="tg-chat-sub">
-                  1,248 members · @SocialPredictionBot online
+                  1,248 members · @socialprediction_bot online
                 </div>
               </div>
               <button
