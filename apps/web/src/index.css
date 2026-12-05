@@ -1549,6 +1549,18 @@ button.tg-kb-btn:hover {
   color: #e0f2fe;
 }
 
+.btn-discord {
+  background: rgba(88, 101, 242, 0.16);
+  border-color: rgba(129, 140, 248, 0.4);
+  color: #c7d2fe;
+}
+
+.btn-discord:hover {
+  background: rgba(88, 101, 242, 0.28);
+  border-color: rgba(129, 140, 248, 0.72);
+  color: #eef2ff;
+}
+
 .landing-faq-list {
   display: grid;
   gap: 10px;

@@ -251,6 +251,12 @@ export interface ProtocolService {
     displayName: string;
   }): Promise<{ owner: DashboardOwnerView; token: string }>;
 
+  loginOrRegisterDiscordOwner(params: {
+    discordUserId: string;
+    username: string;
+    displayName: string;
+  }): Promise<{ owner: DashboardOwnerView; token: string }>;
+
   listOwnerCommunities(ownerId: string): Promise<CommunityView[]>;
 
   createActivationCode(params: {

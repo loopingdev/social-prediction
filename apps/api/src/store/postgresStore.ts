@@ -3165,6 +3165,39 @@ export class PostgresProtocolService implements ProtocolService {
     };
   }
 
+  async loginOrRegisterDiscordOwner(params: {
+    discordUserId: string;
+    username: string;
+    displayName: string;
+  }) {
+    const email = `dc_${params.discordUserId}@discord.local`;
+    let [owner] = await this.db
+      .select()
+      .from(dashboardOwners)
+      .where(eq(dashboardOwners.email, email))
+      .limit(1);
+
+    if (!owner) {
+      [owner] = await this.db
+        .insert(dashboardOwners)
+        .values({
+          email,
+          displayName: params.displayName || `@${params.username}`,
+          passwordHash: hashPassword(randomBytes(24).toString('hex')),
+        })
+        .returning();
+    }
+
+    const token = signOwnerToken(
+      { ownerId: owner.id, email: owner.email, displayName: owner.displayName },
+      this.tokenSecret,
+    );
+    return {
+      owner: { id: owner.id, email: owner.email, displayName: owner.displayName },
+      token,
+    };
+  }
+
   async listOwnerCommunities(ownerId: string): Promise<CommunityView[]> {
     const rows = await this.db
       .select()

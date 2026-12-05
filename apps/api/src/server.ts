@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import {
   actorContextSchema,
   approveProposalSchema,
@@ -150,6 +150,12 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
 
   app.addHook('onRequest', async (req, reply) => {
     if (!req.url.startsWith('/v1/')) return;
+    if (
+      req.url.startsWith('/v1/auth/discord/start') ||
+      req.url.startsWith('/v1/auth/discord/callback')
+    ) {
+      return;
+    }
     const provided = req.headers['x-api-key'];
     if (provided !== internalApiKey) {
       return reply.status(401).send({ error: 'Unauthorized adapter key' });
@@ -226,7 +232,9 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
     return raw.some(
       (entry) =>
         entry === emailLower ||
-        emailLower === `tg_${entry}@telegram.local`,
+        emailLower === `tg_${entry}@telegram.local` ||
+        emailLower === `dc_${entry}@discord.local` ||
+        emailLower === `dc_${entry.replace(/^discord:/, '')}@discord.local`,
     );
   }
 
@@ -336,6 +344,176 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
       return { status: 'pending' };
     },
   );
+
+  // Stateless HMAC-signed Discord OAuth2 (works on localhost & Vercel Serverless)
+  function signDiscordState(payload: {
+    appOrigin: string;
+    redirectUri: string;
+    exp: number;
+  }): string {
+    const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
+    const sig = createHmac('sha256', internalApiKey)
+      .update(body)
+      .digest('base64url');
+    return `${body}.${sig}`;
+  }
+
+  function verifyDiscordState(
+    state: string,
+  ): { appOrigin: string; redirectUri: string; exp: number } | null {
+    const [body, sig] = state.split('.');
+    if (!body || !sig) return null;
+    const expected = createHmac('sha256', internalApiKey)
+      .update(body)
+      .digest('base64url');
+    const a = Buffer.from(sig);
+    const b = Buffer.from(expected);
+    if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+    try {
+      const parsed = JSON.parse(
+        Buffer.from(body, 'base64url').toString('utf8'),
+      ) as { appOrigin: string; redirectUri: string; exp: number };
+      if (!parsed.exp || parsed.exp < Date.now()) return null;
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+
+  function resolveAppOrigin(req: FastifyRequest): string {
+    if (process.env.PUBLIC_APP_URL) {
+      return process.env.PUBLIC_APP_URL.replace(/\/$/, '');
+    }
+    const xfHost = req.headers['x-forwarded-host'];
+    const xfProto = req.headers['x-forwarded-proto'];
+    if (xfHost) {
+      const host = Array.isArray(xfHost) ? xfHost[0] : xfHost;
+      const proto = Array.isArray(xfProto) ? xfProto[0] : xfProto || 'https';
+      return `${proto}://${host}`;
+    }
+    const host = req.headers.host || 'localhost:3000';
+    if (host.startsWith('localhost:3001') || host.startsWith('127.0.0.1:3001')) {
+      return 'http://localhost:3000';
+    }
+    const proto = host.startsWith('localhost') || host.startsWith('127.0.0.1')
+      ? 'http'
+      : 'https';
+    return `${proto}://${host}`;
+  }
+
+  app.get('/v1/auth/discord/start', async (req, reply) => {
+    const clientId = process.env.DISCORD_CLIENT_ID;
+    const clientSecret = process.env.DISCORD_CLIENT_SECRET;
+    const appOrigin = resolveAppOrigin(req);
+
+    if (!clientId || !clientSecret) {
+      return reply.redirect(
+        `${appOrigin}/?auth_error=${encodeURIComponent('Discord login is not configured yet (set DISCORD_CLIENT_ID & DISCORD_CLIENT_SECRET).')}`,
+      );
+    }
+
+    const redirectUri = `${appOrigin}/api/v1/auth/discord/callback`;
+    const state = signDiscordState({
+      appOrigin,
+      redirectUri,
+      exp: Date.now() + 5 * 60 * 1000,
+    });
+
+    const params = new URLSearchParams({
+      client_id: clientId,
+      response_type: 'code',
+      redirect_uri: redirectUri,
+      scope: 'identify',
+      state,
+    });
+    return reply.redirect(
+      `https://discord.com/oauth2/authorize?${params.toString()}`,
+    );
+  });
+
+  app.get<{
+    Querystring: { code?: string; state?: string; error?: string };
+  }>('/v1/auth/discord/callback', async (req, reply) => {
+    const fallbackOrigin = resolveAppOrigin(req);
+    const { code, state, error } = req.query;
+
+    if (error || !code || !state) {
+      return reply.redirect(
+        `${fallbackOrigin}/?auth_error=${encodeURIComponent(error || 'Discord authorization was cancelled')}`,
+      );
+    }
+
+    const verified = verifyDiscordState(state);
+    if (!verified) {
+      return reply.redirect(
+        `${fallbackOrigin}/?auth_error=${encodeURIComponent('Discord login session expired. Please try again.')}`,
+      );
+    }
+
+    const clientId = process.env.DISCORD_CLIENT_ID;
+    const clientSecret = process.env.DISCORD_CLIENT_SECRET;
+    if (!clientId || !clientSecret) {
+      return reply.redirect(
+        `${verified.appOrigin}/?auth_error=${encodeURIComponent('Discord OAuth credentials are missing on the server.')}`,
+      );
+    }
+
+    try {
+      const tokenRes = await fetch('https://discord.com/api/oauth2/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          client_id: clientId,
+          client_secret: clientSecret,
+          grant_type: 'authorization_code',
+          code,
+          redirect_uri: verified.redirectUri,
+        }).toString(),
+      });
+      if (!tokenRes.ok) {
+        const errBody = await tokenRes.text().catch(() => '');
+        app.log.error({ status: tokenRes.status, errBody }, 'Discord token exchange failed');
+        return reply.redirect(
+          `${verified.appOrigin}/?auth_error=${encodeURIComponent('Discord login failed — check your Redirect URI in Discord Developer Portal.')}`,
+        );
+      }
+      const tokenJson = (await tokenRes.json()) as { access_token?: string };
+      if (!tokenJson.access_token) {
+        return reply.redirect(
+          `${verified.appOrigin}/?auth_error=${encodeURIComponent('Discord did not return an access token.')}`,
+        );
+      }
+
+      const userRes = await fetch('https://discord.com/api/users/@me', {
+        headers: { authorization: `Bearer ${tokenJson.access_token}` },
+      });
+      if (!userRes.ok) {
+        return reply.redirect(
+          `${verified.appOrigin}/?auth_error=${encodeURIComponent('Failed to fetch Discord user profile.')}`,
+        );
+      }
+      const discordUser = (await userRes.json()) as {
+        id: string;
+        username: string;
+        global_name?: string | null;
+      };
+
+      const { token } = await service.loginOrRegisterDiscordOwner({
+        discordUserId: discordUser.id,
+        username: discordUser.username,
+        displayName: discordUser.global_name || discordUser.username,
+      });
+
+      return reply.redirect(
+        `${verified.appOrigin}/?discord_token=${encodeURIComponent(token)}`,
+      );
+    } catch (err) {
+      app.log.error(err, 'Discord OAuth callback error');
+      return reply.redirect(
+        `${verified.appOrigin}/?auth_error=${encodeURIComponent('Unexpected error during Discord login.')}`,
+      );
+    }
+  });
 
   app.get('/v1/auth/me', async (req) => {
     const session = requireOwner(req);

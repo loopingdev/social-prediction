@@ -1968,6 +1968,38 @@ export class MemoryProtocolService implements ProtocolService {
     };
   }
 
+  async loginOrRegisterDiscordOwner(params: {
+    discordUserId: string;
+    username: string;
+    displayName: string;
+  }) {
+    const email = `dc_${params.discordUserId}@discord.local`;
+    let found: MemOwner | undefined;
+    for (const o of this.owners.values()) {
+      if (o.email === email) {
+        found = o;
+        break;
+      }
+    }
+    if (!found) {
+      found = {
+        id: randomUUID(),
+        email,
+        displayName: params.displayName || `@${params.username}`,
+        passwordHash: hashPassword(randomBytes(24).toString('hex')),
+      };
+      this.owners.set(found.id, found);
+    }
+    const token = signOwnerToken(
+      { ownerId: found.id, email: found.email, displayName: found.displayName },
+      this.tokenSecret,
+    );
+    return {
+      owner: { id: found.id, email: found.email, displayName: found.displayName },
+      token,
+    };
+  }
+
   async listOwnerCommunities(ownerId: string): Promise<CommunityView[]> {
     return [...this.communities.values()]
       .filter((c) => c.ownerId === ownerId)
