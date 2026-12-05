@@ -215,6 +215,17 @@ export const dashboardApi = {
       { actor },
     ),
 
+  deleteProposal: (
+    actor: ActorContext,
+    proposalShortId: string,
+    reason: string,
+  ) =>
+    apiRequest<{ deleted: boolean; proposalShortId: string; broadcastSent: number }>(
+      'POST',
+      `/v1/proposals/${encodeURIComponent(proposalShortId)}/delete`,
+      { actor, reason },
+    ),
+
   resolveMarket: (
     actor: ActorContext,
     marketShortId: string,

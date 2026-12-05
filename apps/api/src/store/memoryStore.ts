@@ -1049,6 +1049,70 @@ export class MemoryProtocolService implements ProtocolService {
     };
   }
 
+  async deleteProposal(params: {
+    actor: ActorContext;
+    proposalIdOrShortId: string;
+    reason: string;
+  }): Promise<{ deleted: boolean; proposalShortId: string; broadcastSent: number }> {
+    const user = this.ensureUser(params.actor);
+    const cleanReason = params.reason.trim();
+    if (cleanReason.length < 3) {
+      throw new ProtocolError(400, 'Please provide a deletion reason (min 3 characters)');
+    }
+    const trimmed = params.proposalIdOrShortId.trim();
+    const upper = trimmed.toUpperCase();
+    let proposal: MemProposal | undefined = this.proposals.get(trimmed);
+    if (!proposal) {
+      for (const p of this.proposals.values()) {
+        if (p.shortId.toUpperCase() === upper) {
+          proposal = p;
+          break;
+        }
+      }
+    }
+    if (!proposal) {
+      throw new ProtocolError(404, `Proposal "${trimmed}" not found`);
+    }
+    if (proposal.status !== 'pending') {
+      throw new ProtocolError(
+        400,
+        'Cannot delete a community market that has already been approved and launched',
+      );
+    }
+    const comm = this.findCommunityById(proposal.communityId);
+    const role = comm?.roles.get(user.id) ?? 'member';
+    if (!params.actor.isCommunityAdmin && role !== 'admin') {
+      throw new ProtocolError(
+        403,
+        'Only community owners/admins can delete pending market proposals',
+      );
+    }
+    const view = this.toProposalView(proposal);
+    this.proposals.delete(proposal.id);
+
+    let broadcastSent = 0;
+    if (comm && comm.isActive) {
+      const removedBy =
+        params.actor.displayName || params.actor.handle || 'Community Owner';
+      const res = await this.notifier
+        .broadcastProposalDeleted(view, cleanReason, removedBy, [
+          {
+            platform: comm.platform,
+            platformCommunityId: comm.platformCommunityId,
+            communityName: comm.name,
+          },
+        ])
+        .catch(() => ({ sent: 0, failed: 0 }));
+      broadcastSent = res.sent;
+    }
+
+    return {
+      deleted: true,
+      proposalShortId: proposal.shortId,
+      broadcastSent,
+    };
+  }
+
   async trade(params: {
     actor: ActorContext;
     marketIdOrShortId: string;

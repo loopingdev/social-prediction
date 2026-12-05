@@ -149,6 +149,10 @@ export function App() {
   } | null>(null);
   const [deleteCommunityModal, setDeleteCommunityModal] =
     useState<CommunityView | null>(null);
+  const [deleteProposalModal, setDeleteProposalModal] = useState<{
+    proposal: MarketProposalView;
+    reason: string;
+  } | null>(null);
   const [battleTitle, setBattleTitle] = useState('');
   const [battleDesc, setBattleDesc] = useState('');
   const [battlePrize, setBattlePrize] = useState('500');
@@ -642,6 +646,36 @@ export function App() {
       await loadTabData();
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Approval failed', true);
+    }
+  };
+
+  const handleDeleteProposal = async () => {
+    if (!adminActor || !deleteProposalModal) return;
+    const reason = deleteProposalModal.reason.trim();
+    if (reason.length < 3) {
+      showToast('Please enter a reason (min 3 characters)', true);
+      return;
+    }
+    try {
+      const res = await dashboardApi.deleteProposal(
+        adminActor,
+        deleteProposalModal.proposal.shortId,
+        reason,
+      );
+      setProposals((prev) =>
+        prev.filter((item) => item.id !== deleteProposalModal.proposal.id),
+      );
+      setDeleteProposalModal(null);
+      showToast(
+        res.broadcastSent > 0
+          ? `Deleted proposal #${res.proposalShortId} and broadcast reason to group`
+          : `Deleted proposal #${res.proposalShortId}`,
+      );
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Failed to delete proposal',
+        true,
+      );
     }
   };
 
@@ -1775,6 +1809,14 @@ export function App() {
                           >
                             <ThumbsUp size={13} /> Approve ({p.approvalCount}/
                             {p.requiredVotes})
+                          </button>
+                          <button
+                            className="btn btn-danger"
+                            onClick={() =>
+                              setDeleteProposalModal({ proposal: p, reason: '' })
+                            }
+                          >
+                            <Trash2 size={13} /> Delete
                           </button>
                         </div>
                       </div>
@@ -3608,6 +3650,70 @@ export function App() {
                     <PauseCircle size={13} /> Confirm Suspend
                   </>
                 )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {deleteProposalModal && (
+        <div
+          className="modal-backdrop"
+          onClick={() => setDeleteProposalModal(null)}
+        >
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3 className="modal-title">
+                <Trash2 size={16} color="var(--no)" /> Delete Pending Proposal
+              </h3>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setDeleteProposalModal(null)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.5 }}>
+                Remove{' '}
+                <strong className="mono">
+                  #{deleteProposalModal.proposal.shortId}
+                </strong>
+                : <strong>{deleteProposalModal.proposal.question}</strong>
+              </p>
+              <label
+                style={{ display: 'flex', flexDirection: 'column', gap: 6 }}
+              >
+                <span style={{ fontSize: 12, fontWeight: 600 }}>
+                  Reason (broadcasted to your Telegram / Discord group)
+                </span>
+                <textarea
+                  className="textarea"
+                  placeholder="e.g. Duplicate question, unclear resolution criteria, or typo in date..."
+                  value={deleteProposalModal.reason}
+                  onChange={(e) =>
+                    setDeleteProposalModal((prev) =>
+                      prev ? { ...prev, reason: e.target.value } : null,
+                    )
+                  }
+                />
+              </label>
+            </div>
+            <div className="modal-footer">
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setDeleteProposalModal(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={handleDeleteProposal}
+              >
+                <Trash2 size={13} /> Confirm Delete &amp; Broadcast
               </button>
             </div>
           </div>

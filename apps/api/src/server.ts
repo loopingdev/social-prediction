@@ -953,6 +953,23 @@ export function buildServer(options: BuildServerOptions): FastifyInstance {
     },
   );
 
+  app.post<{ Params: { id: string } }>(
+    '/v1/proposals/:id/delete',
+    async (req) => {
+      const body = z
+        .object({
+          actor: actorContextSchema,
+          reason: z.string().min(3, 'Please provide a reason (min 3 characters)').max(500),
+        })
+        .parse(req.body);
+      return service.deleteProposal({
+        actor: body.actor,
+        proposalIdOrShortId: req.params.id,
+        reason: body.reason,
+      });
+    },
+  );
+
   // ============================================================================
   // Portfolio & Leaderboards
   // ============================================================================

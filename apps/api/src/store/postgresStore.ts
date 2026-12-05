@@ -1468,6 +1468,96 @@ export class PostgresProtocolService implements ProtocolService {
     };
   }
 
+  async deleteProposal(params: {
+    actor: ActorContext;
+    proposalIdOrShortId: string;
+    reason: string;
+  }): Promise<{ deleted: boolean; proposalShortId: string; broadcastSent: number }> {
+    const user = await this.ensureUser(params.actor);
+    const trimmed = params.proposalIdOrShortId.trim();
+    const cleanReason = params.reason.trim();
+    if (cleanReason.length < 3) {
+      throw new ProtocolError(400, 'Please provide a deletion reason (min 3 characters)');
+    }
+
+    const isUuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        trimmed,
+      );
+
+    const [proposal] = await this.db
+      .select()
+      .from(marketProposals)
+      .where(
+        isUuid
+          ? eq(marketProposals.id, trimmed)
+          : eq(marketProposals.shortId, trimmed.toUpperCase()),
+      )
+      .limit(1);
+
+    if (!proposal) {
+      throw new ProtocolError(404, `Proposal "${trimmed}" not found`);
+    }
+    if (proposal.status !== 'pending') {
+      throw new ProtocolError(
+        400,
+        'Cannot delete a community market that has already been approved and launched',
+      );
+    }
+
+    const [comm] = await this.db
+      .select()
+      .from(communities)
+      .where(eq(communities.id, proposal.communityId))
+      .limit(1);
+
+    const [member] = await this.db
+      .select({ role: communityMembers.role })
+      .from(communityMembers)
+      .where(
+        and(
+          eq(communityMembers.communityId, proposal.communityId),
+          eq(communityMembers.userId, user.id),
+        ),
+      )
+      .limit(1);
+
+    if (!params.actor.isCommunityAdmin && member?.role !== 'admin') {
+      throw new ProtocolError(
+        403,
+        'Only community owners/admins can delete pending market proposals',
+      );
+    }
+
+    const proposalView = await this.toProposalView(proposal);
+
+    await this.db
+      .delete(marketProposals)
+      .where(eq(marketProposals.id, proposal.id));
+
+    let broadcastSent = 0;
+    if (comm && comm.isActive) {
+      const removedBy =
+        params.actor.displayName || params.actor.handle || 'Community Owner';
+      const res = await this.notifier
+        .broadcastProposalDeleted(proposalView, cleanReason, removedBy, [
+          {
+            platform: comm.platform,
+            platformCommunityId: comm.platformCommunityId,
+            communityName: comm.name,
+          },
+        ])
+        .catch(() => ({ sent: 0, failed: 0 }));
+      broadcastSent = res.sent;
+    }
+
+    return {
+      deleted: true,
+      proposalShortId: proposal.shortId,
+      broadcastSent,
+    };
+  }
+
   async trade(params: {
     actor: ActorContext;
     marketIdOrShortId: string;

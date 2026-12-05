@@ -166,7 +166,11 @@ export class ResultNotifier {
     text: string,
     replyMarkup?: Record<string, unknown>,
   ): Promise<boolean> {
-    if (!this.telegramBotToken || chatId.startsWith('dm:')) return false;
+    if (!this.telegramBotToken) {
+      console.warn('[notifier] Skipping Telegram broadcast: TELEGRAM_BOT_TOKEN is not set in API env');
+      return false;
+    }
+    if (chatId.startsWith('dm:')) return false;
     try {
       const res = await fetch(
         `https://api.telegram.org/bot${this.telegramBotToken}/sendMessage`,
@@ -182,8 +186,14 @@ export class ResultNotifier {
           }),
         },
       );
+      if (!res.ok) {
+        console.warn(
+          `[notifier] Telegram sendMessage to ${chatId} failed (${res.status}): ${await res.text().catch(() => '')}`,
+        );
+      }
       return res.ok;
-    } catch {
+    } catch (err) {
+      console.warn(`[notifier] Telegram sendMessage network error to ${chatId}:`, err);
       return false;
     }
   }
@@ -262,6 +272,65 @@ export class ResultNotifier {
           tgText,
           tgMarkup,
         );
+        if (ok) sent += 1;
+        else failed += 1;
+      } else if (target.platform === 'discord' && this.discordBotToken) {
+        if (target.platformCommunityId.startsWith('dm:')) continue;
+        const ok = await this.postDiscord(
+          target.platformCommunityId,
+          discordPayload,
+        );
+        if (ok) sent += 1;
+        else failed += 1;
+      }
+    }
+
+    return { sent, failed };
+  }
+
+  async broadcastProposalDeleted(
+    proposal: MarketProposalView,
+    reason: string,
+    removedBy: string,
+    targets: NotificationTarget[],
+  ): Promise<{ sent: number; failed: number }> {
+    let sent = 0;
+    let failed = 0;
+
+    const tgText = [
+      `🗑️ <b>MARKET PROPOSAL REMOVED</b>`,
+      `🏘️ ${escapeHtml(proposal.communityName)} · <code>#${proposal.shortId}</code>`,
+      ``,
+      `<b>${escapeHtml(proposal.question)}</b>`,
+      ``,
+      `👤 Removed by: <b>${escapeHtml(removedBy)}</b>`,
+      `📝 Reason: <i>${escapeHtml(reason)}</i>`,
+      ``,
+      `This proposal was removed before reaching approval quorum.`,
+    ].join('\n');
+
+    const discordPayload: Record<string, unknown> = {
+      embeds: [
+        {
+          color: 0xef4444,
+          author: {
+            name: `🗑️ MARKET PROPOSAL REMOVED · #${proposal.shortId}`,
+          },
+          title: proposal.question,
+          description: [
+            `👤 Removed by: **${removedBy}**`,
+            `📝 Reason: *${reason}*`,
+            '',
+            'This proposal was removed before reaching approval quorum.',
+          ].join('\n'),
+        },
+      ],
+    };
+
+    for (const target of targets) {
+      if (target.platform === 'telegram' && this.telegramBotToken) {
+        if (target.platformCommunityId.startsWith('dm:')) continue;
+        const ok = await this.postTelegram(target.platformCommunityId, tgText);
         if (ok) sent += 1;
         else failed += 1;
       } else if (target.platform === 'discord' && this.discordBotToken) {

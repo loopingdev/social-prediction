@@ -173,6 +173,12 @@ export interface ProtocolService {
     proposalIdOrShortId: string;
   }): Promise<ApproveProposalResult>;
 
+  deleteProposal(params: {
+    actor: ActorContext;
+    proposalIdOrShortId: string;
+    reason: string;
+  }): Promise<{ deleted: boolean; proposalShortId: string; broadcastSent: number }>;
+
   getPortfolio(actor: ActorContext): Promise<{
     profile: UserProfileView;
     positions: PositionView[];
