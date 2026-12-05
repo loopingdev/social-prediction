@@ -84,7 +84,7 @@ export function buildMarketEmbed(
           ? `Market ${pagination.index + 1} / ${pagination.total}`
           : '',
         market.source === 'community'
-          ? 'Community-Approved Market · Social Prediction Protocol'
+          ? 'Community-Approved Market · Social Prediction'
           : 'Powered by Jupiter Prediction Markets · Solana',
       ]
         .filter(Boolean)
@@ -213,7 +213,7 @@ export function buildProposalEmbed(proposal: MarketProposalView): EmbedBuilder {
         `Reaching **${proposal.requiredVotes} unique approvals** automatically launches this as a live tradeable market.`,
       ].join('\n'),
     )
-    .setFooter({ text: `${proposal.communityName} · Social Prediction Protocol` });
+    .setFooter({ text: `${proposal.communityName} · Social Prediction` });
 
   if (proposal.imageUrl) {
     embed.setThumbnail(proposal.imageUrl);

@@ -28,7 +28,7 @@ async function main() {
 
   await app.listen({ port: config.port, host: config.host });
   console.log(
-    `[api] Social Prediction Protocol API listening on http://${config.host}:${config.port} (source=jupiter+community-proposals, minVotes=${config.proposalMinVotes}, execution=${config.executionMode})`,
+    `[api] Social Prediction API listening on http://${config.host}:${config.port} (source=jupiter+community-proposals, minVotes=${config.proposalMinVotes}, execution=${config.executionMode})`,
   );
 }
 

@@ -406,7 +406,7 @@ bot.command('start', async (ctx) => {
 
       await ctx.reply(
         [
-          `🪐 <b>Social Prediction Protocol</b>`,
+          `🪐 <b>Social Prediction</b>`,
           `<i>Trade live crypto, esports, sports &amp; community markets right inside this group — gasless on Solana.</i>`,
           ``,
           `💵 Your Balance: <b>$${profile.balanceUsdc.toLocaleString('en-US')} USDC</b>`,
@@ -448,7 +448,7 @@ bot.command('start', async (ctx) => {
 
     await ctx.reply(
       [
-        `🪐 <b>Welcome to Social Prediction Protocol</b>`,
+        `🪐 <b>Welcome to Social Prediction</b>`,
         `<i>Your gasless Solana prediction market wallet for Telegram &amp; Discord communities.</i>`,
         ``,
         `💵 Balance: <b>$${profile.balanceUsdc.toLocaleString('en-US')} USDC</b>`,
@@ -1056,7 +1056,7 @@ bot.on('callback_query:data', async (ctx) => {
       if (action === 'help') {
         await ctx.reply(
           [
-            `❓ <b>How Social Prediction Protocol Works</b>`,
+            `❓ <b>How Social Prediction Works</b>`,
             ``,
             `• <b>Gasless Solana Trading:</b> Every bet, claim, tip, and faucet mint settles on Solana Devnet with verifiable Solscan links — the protocol covers your SOL gas.`,
             `• <b>Group Trading:</b> Add me to a Telegram group (or join an activated group) and run <code>/markets</code> to browse &amp; bet with 1 tap.`,

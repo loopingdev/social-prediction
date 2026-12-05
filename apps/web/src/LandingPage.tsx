@@ -181,10 +181,10 @@ export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
         <div className="landing-nav-inner">
           <div className="brand" style={{ padding: 0 }}>
             <div className="brand-mark">
-              <img src="/logo.png" alt="Social Prediction Protocol" />
+              <img src="/logo.png" alt="Social Prediction" />
             </div>
             <div>
-              <div className="brand-title">Social Prediction Protocol</div>
+              <div className="brand-title">Social Prediction</div>
               <div className="brand-sub">Solana Devnet · Live</div>
             </div>
           </div>
@@ -371,7 +371,7 @@ export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
                           <span className="tg-bot-tag">BOT</span>
                         </div>
                         <div className="tg-text">
-                          <strong>🪐 Welcome to Social Prediction Protocol</strong>
+                          <strong>🪐 Welcome to Social Prediction</strong>
                           <br />
                           💵 Balance: <strong>$1,000 USDC</strong> · 🔑{' '}
                           <code>7xKX...9pQz</code> ·{' '}
@@ -1050,10 +1050,10 @@ export function LandingPage({ onOpenAuth, onchainStatus }: LandingPageProps) {
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
             <img
               src="/logo.png"
-              alt="Social Prediction Protocol"
+              alt="Social Prediction"
               style={{ width: 18, height: 18, borderRadius: 4, display: 'block' }}
             />{' '}
-            Social Prediction Protocol · Built on Solana
+            Social Prediction · Built on Solana
           </span>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 12 }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>

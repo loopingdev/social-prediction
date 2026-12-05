@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="apps/web/public/og-image.png" alt="Social Prediction Protocol — Prediction Markets Inside Your Group Chat on Solana" width="100%" />
+  <img src="apps/web/public/og-image.png" alt="Social Prediction — Prediction Markets Inside Your Group Chat on Solana" width="100%" />
 </p>
 
-# Social Prediction Protocol
+# Social Prediction
 
 **Prediction Markets as a Social Layer on Solana** — trade live **Global Prediction Markets** and **on-chain Community Markets** natively inside **Telegram** and **Discord**, powered by a gasless Solana Anchor program, atomic `98% / 0.5% / 0.5% / 1%` revenue sharing, **Bonded Member Result Voting** with 50% slashing + Protocol Arbiter Council disputes, and Cross-Community Prediction Battles.
 
@@ -283,11 +283,8 @@ pnpm --filter @social-prediction/db exec tsx src/migrate-resolution-votes.ts
 # Build shared workspace packages
 pnpm build
 
-# Start API (3001) + Web App (3000) + Telegram Bot together:
+# Start API (3001) + Web App (3000) + Telegram Bot + Discord Bot together:
 pnpm dev
-
-# In a second terminal, start the Discord Bot:
-pnpm dev:discord
 ```
 
 ### 5. Run Automated Tests & Typecheck

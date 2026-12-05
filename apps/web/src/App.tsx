@@ -971,7 +971,7 @@ export function App() {
               >
                 <div className="brand" style={{ padding: 0 }}>
                   <div className="brand-mark">
-                    <img src="/logo.png" alt="Social Prediction Protocol" />
+                    <img src="/logo.png" alt="Social Prediction" />
                   </div>
                   <div>
                     <div className="brand-title">Social Prediction</div>
@@ -1080,7 +1080,7 @@ export function App() {
         <div className="sidebar-brand-row">
           <div className="brand">
             <div className="brand-mark">
-              <img src="/logo.png" alt="Social Prediction Protocol" />
+              <img src="/logo.png" alt="Social Prediction" />
             </div>
             <div>
               <div className="brand-title">Social Prediction</div>
