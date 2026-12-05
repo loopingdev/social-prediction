@@ -5,13 +5,13 @@
 
 ## 1. System Architecture
 
-The protocol separates **social presentation** from **market logic and settlement**. Telegram (live), Discord (upcoming roadmap adapter), and the multi-tenant SaaS Web App are thin adapters communicating with a single TypeScript API backed by **Lakebase Postgres (Neon)**, **Jupiter Prediction Markets (`https://api.jup.ag/prediction/v1`)**, and a live **Solana Devnet** Anchor program (`5kyHMCBzPCukLVZ5p6CCbQFAtWNNoj4oY6U74LqB5wwQ`).
+The protocol separates **social presentation** from **market logic and settlement**. Telegram, Discord, and the multi-tenant SaaS Web App are thin adapters communicating with a single TypeScript API backed by **Lakebase Postgres (Neon)**, **Jupiter Prediction Markets (`https://api.jup.ag/prediction/v1`)**, and a live **Solana Devnet** Anchor program (`5kyHMCBzPCukLVZ5p6CCbQFAtWNNoj4oY6U74LqB5wwQ`).
 
 ```mermaid
 flowchart TD
     WEB["SaaS Web Dashboard (React / Vite)"] --> GW["Protocol API (Fastify / TypeScript)"]
     TG["Telegram Adapter (grammY)"] --> GW
-    DC["Discord Adapter (Roadmap / Preview)"] --> GW
+    DC["Discord Adapter (discord.js)"] --> GW
 
     GW --> ID["Identity & Wallet Vault (AES-256-GCM)"]
     GW --> COMM["Community, Governance & Battle Engine"]
@@ -48,7 +48,7 @@ social-prediction/
 │   ├── api/                   # Core Protocol HTTP API (Fastify) + Adapter Gateway + Result Broadcaster
 │   ├── web/                   # Multi-Tenant SaaS Owner & Platform Admin Dashboard (React + Vite)
 │   ├── bot-telegram/          # Telegram Trader Bot (grammY: DM/Group scopes, /setbet, Custom $, 30s auto-destruct /export)
-│   └── bot-discord/           # (Roadmap / Preview) Discord Adapter scaffold (discord.js)
+│   └── bot-discord/           # Discord Adapter (discord.js: slash commands + embeds + buttons + modals)
 ├── programs/
 │   └── prediction-market/     # Solana Anchor program (Rust) deployed on Devnet (5kyHMCBzPCukLVZ5p6CCbQFAtWNNoj4oY6U74LqB5wwQ)
 ├── package.json

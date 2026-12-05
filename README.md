@@ -4,7 +4,7 @@
 
 # Social Prediction Protocol
 
-**Prediction Markets as a Social Layer on Solana** — trade live **Global Prediction Markets** and **on-chain Community Markets** natively inside **Telegram**, powered by a gasless Solana Anchor program, atomic `1% + 1%` revenue sharing, Optimistic Resolution + Protocol Arbiter Council disputes, and Cross-Community Prediction Battles.
+**Prediction Markets as a Social Layer on Solana** — trade live **Global Prediction Markets** and **on-chain Community Markets** natively inside **Telegram** and **Discord**, powered by a gasless Solana Anchor program, atomic `1% + 1%` revenue sharing, Optimistic Resolution + Protocol Arbiter Council disputes, and Cross-Community Prediction Battles.
 
 > **Built for the Solana Perps & Prediction Markets Hackathon** (*Consumer Track: "markets inside the apps people already use"*).
 > Runs **live on Solana Devnet** with real Anchor PDAs and SPL Test-USDC so judges can claim free Test USDC with `/faucet` and verify every single transaction on **Solscan** without risking Mainnet funds. Ready for Mainnet by swapping `SOLANA_RPC_URL` and `SOLANA_USDC_MINT` to Circle USDC (`EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`).
@@ -115,7 +115,7 @@ Dedicated governance queue where authenticated Protocol Arbiters inspect dispute
 
 1. **Gasless Consumer UX**: Chat users never touch a seed phrase or buy SOL to start trading. On first interaction, the protocol creates an AES-256-GCM encrypted Solana wallet (exportable to Phantom/Solflare anytime), sponsors SOL gas & PDA rent via the platform authority wallet, and settles every trade on-chain in <1 second.
 2. **Atomic On-Chain Revenue Split (`1% Community + 1% Platform`)**: Every bet executes in a **single atomic Solana transaction** that splits SPL USDC simultaneously: `98%` to the Market Vault PDA, `1%` directly to the Community Owner's Solana treasury wallet, and `1%` to the Platform Protocol treasury (which covers SOL gas).
-3. **Verifiable Transparency**: Every bet, tip, faucet mint, withdrawal, resolution proposal, dispute bond, Arbiter ruling, and battle payout includes a clickable **Solscan** transaction link directly in Telegram and the Web App.
+3. **Verifiable Transparency**: Every bet, tip, faucet mint, withdrawal, resolution proposal, dispute bond, Arbiter ruling, and battle payout includes a clickable **Solscan** transaction link directly in Telegram, Discord, and the Web App.
 
 ---
 
@@ -133,7 +133,7 @@ social-prediction/
 │   ├── api/                   # Fastify Protocol API — Auth, Curated & Community Markets, Tips, Disputes, Battles, Multi-Platform Broadcaster
 │   ├── web/                   # Multi-Tenant SaaS Owner & Platform Admin Dashboard (React + Vite, Obsidian & Off-White UI)
 │   ├── bot-telegram/          # Telegram Bot (grammY) — Interactive /start, per-user paginated /markets, /tip, 1-tap Disputes, 5s faucet countdown
-│   └── bot-discord/           # (Roadmap / Preview) Discord Bot scaffold — upcoming multi-platform integration
+│   └── bot-discord/           # Discord Bot (discord.js) — Slash commands, ephemeral paginated /markets, 1-click Dispute Modal, /tip, /activate, /link
 └── docs/
     └── technical_spec.md      # Full protocol specification, schema, CPMM math, and Anchor instructions
 ```
@@ -164,12 +164,13 @@ social-prediction/
 - **Auto-Broadcast & Auto-Curate**: New battles are automatically announced to every registered Telegram group. When a community owner clicks **Enter Battle** in the App, all battle markets are automatically added to that community's `/markets` feed.
 - **Strict Weighted On-Chain Payouts**: Communities are ranked by share-weighted prediction accuracy (%) on eligible battle markets (tie-breakers: volume → active traders). Upon settlement, rewards are strictly distributed **only to winning-community members who traded eligible battle markets**, weighted by winning shares (fallback: eligible battle volume), via batched on-chain SPL USDC transfers with **Solscan links and per-member payout breakdowns** announced to every group.
 
-### 5. Native Telegram Bot UX
-- **Interactive `/start` Onboarding**: Explains the protocol with 1-tap buttons (`Claim 1,000 Test USDC`, `Deposit USDC`, `Add Bot to Your Group`, `Quick Bet`, `Export Key`, `How It Works`).
-- **Per-User Paginated `/markets`**: Renders as **1 clean message** with `◀️ Prev` / `Next ▶️` navigation. In busy Telegram groups, clicking Prev/Next on someone else's card spawns your own personal browser without disrupting theirs.
-- **On-Chain Social Tipping (`/tip`)**: Tip USDC on-chain by mentioning `@username` (`/tip @alice 10`) or replying to a message (`/tip 10`) in Telegram — with instant Solscan links.
+### 5. Native Social Bot UX (Telegram & Discord — Feature Parity)
+- **1-Click Login & Bot Invites**: Community owners can sign into the Web App with **Telegram** or **Discord (OAuth2)**, invite the bot to their Telegram group or Discord server in 1 click, and run `/activate <CODE>`.
+- **Interactive Onboarding**: Telegram `/start` provides 1-tap onboarding buttons (`Claim 1,000 Test USDC`, `Deposit USDC`, `Add Bot to Your Group`, `Quick Bet`, `Export Key`, `How It Works`); Discord provides full native slash commands (`/faucet`, `/markets`, `/portfolio`, `/tip`, `/deposit`, `/withdraw`, `/export`, `/activate`, `/link`).
+- **Per-User Paginated `/markets`**: Renders as **1 clean message** with `◀️ Prev` / `Next ▶️` navigation (ephemeral in Discord; per-user isolated cards in Telegram groups so browsing never disrupts other members).
+- **On-Chain Social Tipping (`/tip`)**: Tip USDC on-chain in Telegram (`/tip @alice 10` or reply `/tip 10`) or Discord (`/tip user:@Member amount:10`) — with instant Solscan links.
 - **15-Minute Faucet with Live 5s Countdown**: `/faucet` mints `$1,000` real Devnet SPL Test-USDC and shows a live-editing 5-second countdown if claimed during cooldown.
-- **Cross-Platform Wallet Architecture (`/link`)**: Ready for upcoming multi-platform chat integrations so users can share one Solana wallet, balance, positions, and leaderboard profile across apps.
+- **Unified Cross-Platform Wallet (`/link`)**: Link your Telegram and Discord accounts via a 6-character code to share one Solana wallet, balance, positions, and leaderboard profile across both apps.
 
 ---
 
@@ -231,7 +232,13 @@ JUPITER_API_KEY=your_jupiter_api_key
 # Telegram Bot
 TELEGRAM_BOT_TOKEN=your_telegram_bot_token
 
-# Platform Admin & Arbiter Council (comma-separated Telegram user IDs or owner emails)
+# Discord Bot & "Continue with Discord" OAuth2 Login
+DISCORD_BOT_TOKEN=your_discord_bot_token
+DISCORD_CLIENT_ID=your_discord_application_id
+DISCORD_CLIENT_SECRET=your_discord_oauth2_client_secret
+DISCORD_DEV_GUILD_ID=your_test_server_id
+
+# Platform Admin & Arbiter Council (comma-separated Telegram/Discord user IDs or owner emails)
 PLATFORM_ADMIN_IDS=your_telegram_user_id
 PROTOCOL_ARBITER_IDS=your_telegram_user_id
 ```
@@ -250,6 +257,9 @@ pnpm build
 
 # Start API (3001) + Web App (3000) + Telegram Bot together:
 pnpm dev
+
+# In a second terminal, start the Discord Bot:
+pnpm dev:discord
 ```
 
 ### 5. Run Automated Tests & Typecheck
@@ -340,16 +350,16 @@ It is live on <strong>Solana Devnet</strong> (<code>5kyHMCBzPCukLVZ5p6CCbQFAtWNN
 <details>
 <summary><strong>Which chat platforms are supported?</strong></summary>
 <br />
-<strong>Telegram</strong> is live today for DMs and group chats. <strong>Discord</strong> support is on our upcoming roadmap (with the <code>apps/bot-discord</code> scaffold and cross-platform <code>/link</code> wallet architecture already built).
+<strong>Both Telegram and Discord are live!</strong> Community owners can sign into the Web App with either <strong>Telegram</strong> or <strong>Discord (OAuth2)</strong>, invite the bot in 1 click, run identical commands (<code>/markets</code>, <code>/faucet</code>, <code>/tip</code>, <code>/dispute</code>, <code>/portfolio</code>, <code>/activate</code>), and link both accounts via <code>/link</code> to share one Solana wallet.
 </details>
 
 ---
 
 ## Roadmap & Upcoming Updates
 
-- **Discord Integration *(Next Release)***: Full Discord server support using our existing `apps/bot-discord` scaffold (slash commands, native Dispute Modals, `/tip`, and cross-platform `/link` wallet unification with Telegram).
 - **Solana Mainnet Launch**: Switch `SOLANA_RPC_URL` and `SOLANA_USDC_MINT` to Mainnet Circle USDC (`EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`) with live liquidity routing.
 - **Telegram Mini App & Social Copy-Trading**: In-chat portfolio & PnL views plus 1-tap copy-betting on top group predictors.
+- **Serverless Discord HTTP Interactions**: Optional HTTP webhook mode for `apps/bot-discord` to deploy alongside Telegram on Vercel.
 
 ---
 
